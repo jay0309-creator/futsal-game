@@ -4,13 +4,16 @@ const PITCH = { L: 44, W: 22, CY: 11, GY0: 9.5, GY1: 12.5, GH: 2 };
 const FR = 5.8; // 땅볼 감속 (m/s²)
 const SHOT_FULL = 1 / 1.2; // (승부차기 외에는 안 씀)
 const PASS_MUL = 1.44; // 패스 공 속도 배율 (처음 대비 1.2×1.2)
-const SHOT_MUL = 1.4; // 슛 공 속도 배율
+const SHOT_MUL = 1.4;
+const GK_ADJ = 0.14; // 5:5 개편: 경기당 3~4골 목표로 키퍼 보정
+const ONE_BASE = 0.32; // 1:1이면 특성 없어도 키퍼 선방 확률을 이만큼 깎음 // 슛 공 속도 배율
 
 const FORMATIONS = {
-  '2-1-2': { label: '균형', slots: [[.18, .46, .26], [.18, .46, .74], [.34, .62, .5], [.5, .82, .28], [.5, .82, .72]] },
-  '3-1-1': { label: '수비', slots: [[.15, .4, .2], [.13, .36, .5], [.15, .4, .8], [.3, .58, .5], [.46, .8, .5]] },
-  '1-3-1': { label: '중원', slots: [[.15, .42, .5], [.3, .62, .17], [.33, .58, .5], [.3, .62, .83], [.48, .84, .5]] },
-  '1-2-2': { label: '공격', slots: [[.17, .44, .5], [.31, .62, .3], [.31, .62, .7], [.5, .85, .24], [.5, .85, .76]] },
+  '2-2': { label: '박스', slots: [[.18, .46, .27], [.18, .46, .73], [.48, .8, .27], [.48, .8, .73]] },
+  '1-2-1': { label: '다이아몬드', slots: [[.16, .42, .5], [.32, .62, .2], [.32, .62, .8], [.5, .84, .5]] },
+  '3-1': { label: '수비', slots: [[.16, .4, .2], [.14, .38, .5], [.16, .4, .8], [.46, .8, .5]] },
+  '2-1-1': { label: 'Y자', slots: [[.16, .42, .28], [.16, .42, .72], [.32, .6, .5], [.5, .84, .5]] },
+  '1-1-2': { label: '공격', slots: [[.16, .42, .5], [.3, .58, .5], [.48, .82, .28], [.48, .82, .72]] },
 };
 const STYLES = {
   '점유형': { desc: '짧은 패스로 공을 오래 가짐. 슛은 확실할 때만.', key: 'pas', line: 0, width: 1, press: 1, pressDist: 7, fwd: .25, safe: .25, shoot: .06, drib: .7, lob: .5, wing: 0, tempo: 1.25 },
@@ -18,6 +21,9 @@ const STYLES = {
   '전방압박': { desc: '2~3명이 높은 곳에서 공 가진 상대를 바로 압박.', key: 'sta', line: .12, width: 1, press: 2, pressDist: 10, fwd: .4, safe: .15, shoot: 0, drib: 1, lob: 1, wing: 0, tempo: .9 },
   '측면공격': { desc: '좌우로 넓게 벌려 측면 돌파와 크로스로 공격.', key: 'drb', line: .02, width: 1.2, press: 1, pressDist: 7, fwd: .35, safe: .15, shoot: .02, drib: 1.1, lob: 1.1, wing: .25, tempo: 1 },
   '밀집수비': { desc: '라인을 내리고 좁게 서서 골문 앞을 단단히.', key: 'def', line: -.2, width: .78, press: 1, pressDist: 4, fwd: .4, safe: .15, shoot: -.02, drib: 1, lob: 1.2, wing: 0, tempo: .9 },
+  '피보 플레이': { desc: '최전방 피보에게 공을 붙이고 2선이 달려듦.', key: 'sho', line: 0, width: 1, press: 1, pressDist: 7, fwd: .45, safe: .1, shoot: 0, drib: .9, lob: 1.2, wing: 0, tempo: 1, pivot: .35 },
+  '하프 압박': { desc: '하프라인 근처에서 2명이 압박, 뒤는 단단히.', key: 'def', line: -.04, width: .9, press: 2, pressDist: 8, pressZone: 26, fwd: .35, safe: .15, shoot: 0, drib: 1, lob: 1, wing: 0, tempo: .9 },
+  '빠른 원터치': { desc: '짧고 빠른 패스로 템포를 끌어올림.', key: 'pas', line: .05, width: 1, press: 1, pressDist: 7, fwd: .35, safe: .2, shoot: .02, drib: .6, lob: .6, wing: 0, tempo: .45 },
 };
 const ORDERS = { attack: '전원 공격', keep: '볼 돌리기', press: '전방 압박', drop: '라인 내리기' };
 const LEVELS = [null,
@@ -46,7 +52,7 @@ class Match {
     this.cfg = cfg;
     this.mode = cfg.mode;
     this.level = cfg.level;
-    this.halfLen = cfg.halfLen || 90;
+    this.halfLen = cfg.halfLen || 120;
     this.auto = cfg.mode === 'manager';
     this.ev = [];
     this.input = { mx: 0, my: 0, sprint: false, pass: false, shoot: false };
@@ -70,7 +76,7 @@ class Match {
     const t = {
       i, code: tc.code, name: T.name, flag: T.flag, kit: tc.kit, gkKit: tc.gkKit, dir: i === 0 ? 1 : -1,
       formation: tc.formation, style: tc.style, cond: tc.cond || {}, stam: {}, mins: {}, bench: tc.bench.slice(),
-      subs: [], order: null, orderT: 0, orderCd: 0, players: [], ph: 'loose', pressers: [], chaser: null, supporter: null,
+      subs: [], order: null, orderT: 0, orderCd: 0, pp: false, fouls: 0, players: [], ph: 'loose', pressers: [], chaser: null, supporter: null,
     };
     t.players = tc.lineup.map((idx) => this.mkPlayer(t, idx));
     this.assignSlots(t);
@@ -94,10 +100,10 @@ class Match {
   }
   assignSlots(t) {
     const F = FORMATIONS[t.formation].slots;
-    const order = [0, 1, 2, 3, 4].sort((a, b) => F[a][0] - F[b][0] || F[a][1] - F[b][1]);
+    const order = F.map((_, k) => k).sort((a, b) => F[a][0] - F[b][0] || F[a][1] - F[b][1]);
     const field = t.players.filter((p) => !p.isGK)
       .sort((a, b) => (POS_RANK[a.info.pos] - POS_RANK[b.info.pos]) || (b.s.def - a.s.def));
-    field.forEach((p, k) => { p.slot = order[k] != null ? order[k] : k % 5; });
+    field.forEach((p, k) => { p.slot = order[k] != null ? order[k] : k % F.length; });
   }
   all() { return this.teams[0].players.concat(this.teams[1].players); }
   pst(p) { const t = p.t; t.pst = t.pst || {}; return t.pst[p.idx] || (t.pst[p.idx] = { g: 0, a: 0, sh: 0, ot: 0, ps: 0, pok: 0, tk: 0, tkf: 0, rec: 0, sv: 0 }); }
@@ -177,6 +183,7 @@ class Match {
       if (ph === 'def' && b.owner && !b.owner.hands) {
         const S = STYLES[t.style];
         let n = S.press, pd = S.pressDist;
+        if (S.pressZone && this.fx(t, b.x) > S.pressZone) n = 1;
         if (t.style === '전방압박' && this.fx(t, b.x) > 28) n = 3;
         if (t.order === 'press') { n = 3; pd = 12; } else if (t.order === 'drop') { n = 1; pd = 3; }
         const cand = t.players.filter((p) => !p.isGK && p.state === 'ok')
@@ -344,7 +351,7 @@ class Match {
       else if (mode === 'long') { if (d < 13) sc += (13 - d) / 5; }
       else if (d > 20) sc += (d - 20) / 10;
       if (d < 2.5) sc += 0.6;
-      if (m.isGK) sc += 0.9;
+      if (m.isGK && !(c.t.pp && this.fx(c.t, m.x) > 12)) sc += 0.9;
       if (sc < bs) { bs = sc; best = m; }
     }
     return best;
@@ -494,7 +501,7 @@ class Match {
     const d = U.dist(b.x, b.y, gx, ty);
     const inBox = inBoxF(this.fx(o, b.x), b.y);
     let ang = Math.atan2(ty - b.y, gx - b.x);
-    let e = 0.8 + (100 - this.stat(p, 'sho')) * 0.13;
+    let e = 0.9 + (100 - this.stat(p, 'sho')) * 0.145;
     e *= 1 + d / 24;
     if (p.oneT > 0 && !p.tr.has('원터치')) e *= 1.2;
     e *= this.wfMul(p, ang);
@@ -509,9 +516,9 @@ class Match {
     if (p.tr.has('중거리포')) v *= 1.2;
     v *= 1 + U.randn() * 0.03;
     // 1:1 상황 (골키퍼만 남음)
-    const one = this.oneOnOne(p), ob = one ? this.oneBonus(p) : 0;
+    const one = this.oneOnOne(p), ob = one ? ONE_BASE + this.oneBonus(p) : 0;
     const g0 = this.gk(o);
-    if (one && g0 && this.fx(o, g0.x) > 2 && d > 5 && d < 12 && (ob > 0 || this.stat(p, 'sho') >= 85) && Math.random() < 0.45) {
+    if (one && g0 && this.fx(o, g0.x) > 2 && d > 5 && d < 12 && (ob > ONE_BASE || this.stat(p, 'sho') >= 85) && Math.random() < 0.45) {
       // 칩슛: 앞으로 나온 골키퍼 머리 위로 넘겨 골문 안으로
       const dg = Math.max(1, U.dist(b.x, b.y, g0.x, g0.y)), dl = d;
       // 실제 공 물리(중력·공기저항)로 날려보며 골키퍼 위 2.6m, 골라인 1.2m 를 지나는 세기 찾기
@@ -548,7 +555,7 @@ class Match {
     const vz = (h + 4.9 * T * T) / T;
     this.kick(p, Math.cos(ang) * v, Math.sin(ang) * v, vz, 'shot', null);
     b.shot.one = one; b.shot.ob = ob;
-    if (one && ob > 0) this.ev.push({ type: 'oneshot', x: b.x, y: b.y, trait: true });
+    if (one && ob > ONE_BASE) this.ev.push({ type: 'oneshot', x: b.x, y: b.y, trait: true });
     this.stats.shots[p.t.i]++;
     const g = this.gk(o);
     if (g) {
@@ -607,7 +614,22 @@ class Match {
     } else {
       p.state = 'fall'; p.st = fallT; this.pst(p).tkf++;
       this.ev.push({ type: 'tackle', ok: false, team: p.t.i, x: p.x, y: p.y });
+      // 누적 파울 (간단 버전): 뒤에서 밀거나 몸이 닿은 태클 실패는 반칙
+      const contact = d < 1.05, behind = !this.isFront(p, c);
+      const fp = behind && d < 1.4 ? 0.85 : contact ? 0.3 : 0;
+      if (!c.hands && Math.random() < fp) this.foul(p, c);
     }
+  }
+  foul(p, c) {
+    const t = p.t, ct = c.t;
+    t.fouls = (t.fouls || 0) + 1;
+    c.state = 'ok';
+    // 자기 페널티 지역(골문 6m) 안 반칙 → 6m 페널티킥, 6번째부터는 10m 제2 페널티킥
+    const inBox = inBoxF(this.fx(t, c.x), c.y);
+    this.ev.push({ type: 'foul', team: t.i, n: t.fouls, x: c.x, y: c.y, by: p.name, pen: inBox ? 'pk' : t.fouls >= 6 ? 'pk2' : null });
+    if (inBox) this.startRestart('pen2', ct, this.wx(ct, 38), 11);
+    else if (t.fouls >= 6) this.startRestart('pen2', ct, this.wx(ct, 34), 11);
+    else this.startRestart('free', ct, U.clamp(c.x, 0.6, 43.4), U.clamp(c.y, 0.6, 21.4));
   }
   aiTackle(p, dt) {
     const b = this.ball, c = b.owner;
@@ -625,8 +647,20 @@ class Match {
   // ───── AI ─────
   aiManager(dt) {
     this.amT -= dt; if (this.amT > 0) return; this.amT = 4;
-    const ts = this.mode === 'manager' || this.auto ? [this.teams[1]] : [this.teams[1]];
+    // 약한 로테이션: 공격 중 가끔 필드 선수 둘이 자리를 바꿈
+    for (const t of this.teams) {
+      if (t.ph !== 'att' || Math.random() > 0.3) continue;
+      const fp = t.players.filter((p) => !p.isGK && p !== this.ball.owner && !(p === this.ctrl && !this.auto));
+      if (fp.length < 2) continue;
+      const a = U.pick(fp), F = FORMATIONS[t.formation].slots;
+      const c = fp.filter((q) => q !== a && Math.abs(F[q.slot][0] - F[a.slot][0]) + Math.abs(F[q.slot][2] - F[a.slot][2]) < 0.6)[0];
+      if (c) { const sl = a.slot; a.slot = c.slot; c.slot = sl; a.aiT = c.aiT = 0; }
+    }
+    const ts = [this.teams[1]];
     for (const t of ts) {
+      const df = this.score[t.i] - this.score[1 - t.i];
+      const wantPP = this.half === 2 && this.clock < 35 && (df === -1 || df === -2);
+      if (wantPP !== !!t.pp) this.setPP(t, wantPP);
       if (!t.subs.length && this.phase !== 'goal') {
         const tired = t.players.filter((p) => !p.isGK && p.stam < 48).sort((a, c) => a.stam - c.stam)[0];
         if (tired) {
@@ -643,6 +677,10 @@ class Match {
         else if (diff > 0 && this.clock < 30) this.issueOrder(t, 'drop');
       }
     }
+  }
+  setPP(t, on) {
+    t.pp = !!on;
+    this.ev.push({ type: 'pp', team: t.i, on: t.pp });
   }
   issueOrder(t, id) {
     if (t.orderCd > 0) return false;
@@ -715,7 +753,7 @@ class Match {
     const ph = t.ph === 'loose' ? (t.lastPh || 'loose') : t.ph; // 루즈볼 땐 직전 모양 유지
     let af, w;
     if (ph === 'att') {
-      af = U.clamp(0.42 + bf / 44 * 0.65, 0.4, 1) + (ord === 'attack' ? 0.2 : ord === 'keep' ? -0.05 : 0);
+      af = U.clamp(0.42 + bf / 44 * 0.65, 0.4, 1) + (ord === 'attack' ? 0.2 : ord === 'keep' ? -0.05 : 0) + (t.pp ? 0.12 : 0);
       w = S.width * 1.12; // 아래에서 ws로 조정
     } else if (ph === 'def') {
       af = U.clamp(bf / 44 * 0.55 - 0.05 + S.line, 0, 0.7) + (ord === 'drop' ? -0.25 : ord === 'press' ? 0.15 : 0);
@@ -810,9 +848,12 @@ class Match {
     let [tx, ty] = this.formPos(p);
     if (p === rs.taker) { tx = b.x; ty = b.y; }
     else if (p.t === rs.t && p.t.supporter === p) { [tx, ty] = this.supportPos(p); }
-    if (p.t !== rs.t) {
-      const d = U.dist(tx, ty, b.x, b.y);
-      if (d < 4) { const k = 4 / Math.max(d, 0.01); tx = b.x + (tx - b.x) * k; ty = b.y + (ty - b.y) * k; }
+    if (rs.type === 'pen2' && p !== rs.taker) {
+      const lim = this.fx(rs.t, b.x) - 5;
+      if (this.fx(rs.t, tx) > lim) tx = this.wx(rs.t, lim);
+    } else if (p.t !== rs.t) {
+      const md = rs.type === 'free' ? 5 : 4, d = U.dist(tx, ty, b.x, b.y);
+      if (d < md) { const k = md / Math.max(d, 0.01); tx = b.x + (tx - b.x) * k; ty = b.y + (ty - b.y) * k; }
     }
     p.tx = U.clamp(tx, 0.3, 43.7); p.ty = U.clamp(ty, 0.3, 21.7); p.spr = false;
   }
@@ -895,6 +936,13 @@ class Match {
   shotQ(p) {
     const o = this.other(p.t), b = this.ball, gx = p.t.dir > 0 ? 44 : 0;
     const d = U.dist(b.x, b.y, gx, 11);
+    // 상대 골키퍼가 골문을 비웠으면(파워플레이) 먼 거리에서도 빈 골문 노림
+    const og = this.gk(o);
+    if (og && this.fx(o, og.x) > 8 && d < 30) {
+      let cl = 1;
+      for (const q2 of o.players) { const s = segDist(q2.x, q2.y, b.x, b.y, gx, 11); if (s.d < 1 && s.t > 0.05) cl *= 0.4; }
+      return 0.95 * cl;
+    }
     if (d > 20) return 0;
     const a1 = Math.atan2(9.5 - b.y, gx - b.x), a2 = Math.atan2(12.5 - b.y, gx - b.x);
     const open = Math.abs(U.angDiff(a1, a2));
@@ -918,7 +966,7 @@ class Match {
   }
   decideCarrier(p) {
     const t = p.t, o = this.other(t), lv = this.lvOf(t), S = STYLES[t.style], ord = t.order;
-    const thr = 0.37 + S.shoot + lv.shoot + (ord === 'attack' ? -0.06 : ord === 'keep' ? 0.12 : 0) - Math.min(0.15, p.carryT * 0.04);
+    const thr = 0.44 - (t.pp ? 0.05 : 0) + S.shoot + lv.shoot + (ord === 'attack' ? -0.06 : ord === 'keep' ? 0.12 : 0) - Math.min(0.15, p.carryT * 0.04);
     const q = this.shotQ(p);
     if (q > thr) {
       this.shoot(p, this.autoPower(p), this.aiShotAim(p), Math.sqrt(lv.passErr));
@@ -930,13 +978,15 @@ class Match {
       if (m === p) continue;
       const d = U.dist(p.x, p.y, m.x, m.y);
       if (d < 2.5 || d > 30) continue;
-      if (m.isGK && pr > 2) continue;
+      const ppGK = m.isGK && t.pp && this.fx(t, m.x) > 12;
+      if (m.isGK && !ppGK && pr > 2) continue;
       const lane = this.laneOpen(p, m, o);
       const space = U.clamp((this.nearestOpp(m, o) - 0.8) / 4, 0, 1);
       const prog = (this.fx(t, m.x) - this.fx(t, p.x)) / 12;
       let sc = 0.4 * lane + 0.3 * space + prog * S.fwd * (ord === 'attack' ? 1.4 : ord === 'keep' ? 0.5 : 1) - (d > 18 ? (d - 18) / 15 : 0);
       if (S.wing && (m.y < 5 || m.y > 17)) sc += S.wing * 0.6;
-      if (m.isGK) sc -= 0.35;
+      if (m.isGK && !ppGK) sc -= 0.35;
+      if (S.pivot && !m.isGK) { const F2 = FORMATIONS[t.formation].slots[m.slot]; if (F2 && F2[1] >= 0.8) sc += S.pivot; }
       if (m.runT > 0) sc += 0.1;
       sc += S.safe * lane * (ord === 'keep' ? 1.5 : 1);
       sc += U.randn() * 0.06 * lv.passErr;
@@ -978,6 +1028,8 @@ class Match {
   restartKick(p) {
     const t = p.t, o = this.other(t), lv = this.lvOf(t);
     if (p.isGK) return this.gkDistribute(p);
+    const rt = this.rs && this.rs.type;
+    if (rt === 'pen2' || (rt === 'free' && this.shotQ(p) > 0.3)) { this.shoot(p, this.autoPower(p), this.aiShotAim(p), Math.sqrt(lv.passErr)); return; }
     let best = null, bs = -9;
     for (const m of t.players) {
       if (m === p || m.isGK) continue;
@@ -1041,6 +1093,13 @@ class Match {
       }
     }
     p.diving = false; p.react = 0;
+    // 파워플레이: 공격 때 골키퍼가 하프라인 너머로 올라가 5번째 필드 선수처럼
+    const ph2 = t.ph === 'loose' ? t.lastPh : t.ph;
+    if (t.pp && ph2 === 'att') {
+      p.tx = this.wx(t, 25 + U.clamp(bf - 26, 0, 8) * 0.6); p.ty = 11 + (b.y - 11) * 0.3;
+      p.spr = U.dist(p.x, p.y, p.tx, p.ty) > 2; return;
+    }
+    if (t.pp && this.fx(t, p.x) > 4) p.spr = true;
     const sweep = p.tr.has('스위퍼 키퍼') ? 1.3 : 1;
     if (!b.owner && bf < 6 * sweep && sp < 14 && (inBoxF(bf, b.y) || sweep > 1)) {
       const oc = o.chaser, dg = U.dist(p.x, p.y, b.x, b.y), dOp = oc ? U.dist(oc.x, oc.y, b.x, b.y) : 99;
@@ -1085,7 +1144,7 @@ class Match {
       else p.gauge = Math.min(1, p.gauge + dt * 0.15 * (iron ? 1.2 : 1) * (0.4 + p.stam / 160));
       const sp0 = Math.hypot(p.vx, p.vy);
       if (!p.isGK) {
-        let dr = 0.12 + (sp0 > 3 ? 0.06 : 0) + (sprinting ? 0.5 : 0);
+        let dr = 0.06 + (sp0 > 3 ? 0.03 : 0) + (sprinting ? 0.25 : 0);
         dr *= 1.3 - this.stat(p, 'sta') / 200;
         if (iron) dr *= 0.65;
         if (p.t.captain) dr *= 0.9;
@@ -1194,7 +1253,7 @@ class Match {
       const counted = !!b.wasShot;
       let pr;
       if (!isShot && sp < 20) pr = 0.97;
-      else pr = 0.95 - gap / reach * 0.55 - Math.max(0, sp / (isShot ? SHOT_MUL : 1) - 15) / 28 - (b.z > 1.5 ? 0.1 : 0) + lv.gk + (g.s.gpos - 72) / 250 - (b.shot && b.shot.ob ? b.shot.ob : 0);
+      else pr = 0.95 - gap / reach * 0.55 - Math.max(0, sp / (isShot ? SHOT_MUL : 1) - 15) / 28 - (b.z > 1.5 ? 0.1 : 0) + lv.gk + GK_ADJ + (g.s.gpos - 72) / 250 - (b.shot && b.shot.ob ? b.shot.ob : 0);
       if (Math.random() < pr) {
         if (counted) { this.stats.onT[1 - t.i]++; b.wasShot = false; if (b.shotBy) this.pst(b.shotBy).ot++; this.pst(g).sv++; }
         if (isShot) this.ev.push({ type: 'save', team: t.i });
@@ -1332,7 +1391,18 @@ class Match {
     } else {
       b.x = x; b.y = y;
       let bd = 1e9;
-      for (const p of t.players) { if (p.isGK) continue; const d = U.dist(p.x, p.y, x, y); if (d < bd) { bd = d; taker = p; } }
+      if (type === 'pen2') {
+        // 제2 페널티킥: 슛 가장 좋은 필드 선수가 10m 지점에서, 나머지는 공 뒤 5m 밖
+        taker = t.players.filter((p) => !p.isGK).sort((a2, c2) => this.stat(c2, 'sho') - this.stat(a2, 'sho'))[0];
+        const o = this.other(t), gk = this.gk(o), lim = this.fx(t, x) - 5;
+        for (const p of this.ps) {
+          if (p === taker || p === gk) continue;
+          const f = this.fx(t, p.x);
+          if (f > lim) p.x = this.wx(t, lim - Math.random() * 3);
+        }
+        if (gk) { gk.x = this.wx(o, 0.5); gk.y = 11; gk.vx = gk.vy = 0; }
+        taker.x = x - t.dir * 0.7; taker.y = 11; taker.vx = taker.vy = 0; taker.face = t.dir > 0 ? 0 : Math.PI;
+      } else for (const p of t.players) { if (p.isGK) continue; const d = U.dist(p.x, p.y, x, y); if (d < bd) { bd = d; taker = p; } }
       this.rs = { type, t, x, y, taker, t0: 0, ready: false };
       if (t.i === 0 && !this.auto) this.setCtrl(taker);
       for (const p of this.ps) p.aiT = 0;
@@ -1350,7 +1420,7 @@ class Match {
         if (d >= 0.6) { const a = Math.atan2(p.y - b.y, p.x - b.x); p.x = b.x + Math.cos(a) * 0.5; p.y = b.y + Math.sin(a) * 0.5; }
         p.state = 'ok';
         this.gainBall(p);
-        const inward = Math.atan2(11 - b.y, 22 - b.x);
+        const inward = rs.type === 'pen2' ? (rs.t.dir > 0 ? 0 : Math.PI) : Math.atan2(11 - b.y, 22 - b.x);
         p.face = inward; p.aimFace = p === this.ctrl ? inward : null;
         b.x = rs.x; b.y = rs.y;
       } else if (p === this.ctrl && !this.auto) {
@@ -1479,6 +1549,7 @@ class Match {
   }
   secondHalf() {
     this.half = 2; this.clock = this.halfLen;
+    for (const t of this.teams) t.fouls = 0;
     for (const t of this.teams) t.dir = -t.dir;
     this.kickoff(1 - this.first);
   }

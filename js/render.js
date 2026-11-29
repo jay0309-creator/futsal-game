@@ -170,7 +170,8 @@ class Renderer {
       const t = (crs ? '패스 짧게 · 슛 길게' : 'S 짧게 · D 길게') + (user.hands ? ' · ' + Math.max(1, Math.ceil(4 - (user.holdT || 0))) + '초' : '');
       this.bubble(g, U.clamp(this.X(user.x), 90, 754), this.Y(user.y) + 0.9 * s + 14, t);
     } else if (user && m.phase === 'restart' && m.rs && m.rs.taker === user && m.rs.ready) {
-      this.bubble(g, this.X(user.x), this.Y(user.y) + 0.9 * s + 14, crs ? '패스로 시작' : 'S 패스로 시작');
+      const pen = m.rs && m.rs.type === 'pen2';
+      this.bubble(g, this.X(user.x), this.Y(user.y) + 0.9 * s + 14, pen ? (crs ? '슛으로 차기' : 'D 슛') : crs ? '패스로 시작' : 'S 패스로 시작');
     }
     // 효과
     this.fx = this.fx.filter((f) => now - f.t0 < f.dur);

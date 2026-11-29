@@ -1,13 +1,52 @@
 // 토너먼트 진행·시뮬레이션·피로
 'use strict';
 const ROUND_NAMES = ['16강', '8강', '4강', '결승'];
-const TEAM_STYLE = { KOR: '전방압박', MEX: '전방압박', CAN: '역습형', SUI: '밀집수비', USA: '전방압박', BRA: '측면공격', ARG: '점유형', COL: '측면공격', PAR: '밀집수비', FRA: '역습형', ENG: '전방압박', ESP: '점유형', POR: '측면공격', BEL: '점유형', NOR: '역습형', MAR: '밀집수비', EGY: '역습형' };
-const STYLE_FORM = { '점유형': ['2-1-2', '1-3-1'], '역습형': ['3-1-1', '2-1-2'], '전방압박': ['1-2-2', '2-1-2'], '측면공격': ['1-3-1', '1-2-2'], '밀집수비': ['3-1-1', '2-1-2'] };
+const TEAM_STYLE = { KOR: '전방압박', MEX: '하프 압박', CAN: '역습형', SUI: '밀집수비', USA: '전방압박', BRA: '측면공격', ARG: '점유형', COL: '측면공격', PAR: '밀집수비', FRA: '역습형', ENG: '하프 압박', ESP: '빠른 원터치', POR: '피보 플레이', BEL: '점유형', NOR: '피보 플레이', MAR: '하프 압박', EGY: '역습형' };
+const STYLE_FORM = {
+  '점유형': ['1-2-1', '2-2'], '역습형': ['3-1', '2-1-1'], '전방압박': ['2-2', '1-1-2'], '측면공격': ['1-2-1', '2-2'],
+  '밀집수비': ['3-1', '2-1-1'], '피보 플레이': ['2-1-1', '1-2-1'], '하프 압박': ['2-2', '2-1-1'], '빠른 원터치': ['1-2-1', '2-2'],
+};
+const N_FIELD = 4, N_SUB_FRIENDLY = 3, N_ENTRY = 10;
 
-function formCounts(f) { const [d, m, w] = f.split('-').map(Number); return { DF: d, MF: m, FW: w }; }
-// 자동 선발: pool(번호 배열)에서 선발 6 + 교체 nSub
-function autoLineup(code, pool, formation, cond, nSub) {
-  const sc = (p) => p.ovr * (cond ? (0.7 + 0.3 * ((cond[p.idx] != null ? cond[p.idx] : 100) / 100)) : 1);
+// '2-2' → DF2·FW2, '1-2-1' → DF1·MF2·FW1
+function formCounts(f) {
+  const a = f.split('-').map(Number);
+  return a.length === 2 ? { DF: a[0], MF: 0, FW: a[1] } : { DF: a[0], MF: a[1], FW: a[2] };
+}
+// 포지션 어긋남 수: 같은 포지션 우선, 남은 수비·공격 자리를 MF가 메우면 반만 감점
+function posMismatch(need, field) {
+  const rem = Object.assign({}, need), left = { DF: 0, MF: 0, FW: 0 };
+  field.forEach((p) => { left[p.pos]++; });
+  for (const k of ['DF', 'MF', 'FW']) { const m = Math.min(rem[k], left[k]); rem[k] -= m; left[k] -= m; }
+  let mis = 0;
+  for (const k of ['DF', 'FW']) { const m = Math.min(rem[k], left.MF); rem[k] -= m; left.MF -= m; mis += m * 0.5; }
+  return mis + rem.DF + rem.MF + rem.FW;
+}
+// 능력치별 기준값(17개국 주전급 필드 선수 평균·표준편차) — 스타일마다 핵심 능력치 높낮이가 달라서 표준화
+let STAT_BASE = null;
+function statBase() {
+  if (STAT_BASE) return STAT_BASE;
+  const all = [];
+  for (const c of TEAM_ORDER) all.push(...TEAMS[c].players.map((_, i) => playerInfo(c, i)).filter((p) => !p.isGK).sort((a, b) => b.ovr - a.ovr).slice(0, 8));
+  STAT_BASE = {};
+  for (const k of ['pas', 'spd', 'sta', 'drb', 'def', 'sho']) {
+    const v = all.map((p) => p.stats[k]), m = v.reduce((a, b) => a + b, 0) / v.length;
+    STAT_BASE[k] = { m, sd: Math.max(3, Math.sqrt(v.reduce((a, b) => a + (b - m) * (b - m), 0) / v.length)) };
+  }
+  return STAT_BASE;
+}
+function keyZ(info, key) { const b = statBase()[key]; return (info.stats[key] - b.m) / b.sd; }
+// 선수 한 명의 전술 적합도 (스타일 핵심 능력치 + 종합 + 포메이션에 맞는 포지션인지)
+function playerFit(info, formation, style) {
+  if (info.isGK) return null;
+  const key = STYLES[style].key, need = formCounts(formation);
+  const posF = need[info.pos] > 0 ? 1 : info.pos === 'MF' ? 0.93 : 0.85;
+  return Math.round(U.clamp((66 + keyZ(info, key) * 9 + (info.ovr - 80) * 0.7) * posF, 20, 99));
+}
+// 자동 선발: pool(번호 배열)에서 선발 5(GK+4) + 교체 nSub. style이 있으면 그 스타일 핵심 능력치 비중↑
+function autoLineup(code, pool, formation, cond, nSub, style) {
+  const key = style && STYLES[style] ? STYLES[style].key : null;
+  const sc = (p) => (key && !p.isGK ? p.ovr + keyZ(p, key) * 4 : p.ovr) * (cond ? (0.7 + 0.3 * ((cond[p.idx] != null ? cond[p.idx] : 100) / 100)) : 1);
   const infos = pool.map((i) => playerInfo(code, i));
   const gks = infos.filter((p) => p.isGK).sort((a, b) => sc(b) - sc(a));
   const field = infos.filter((p) => !p.isGK).sort((a, b) => sc(b) - sc(a));
@@ -16,18 +55,24 @@ function autoLineup(code, pool, formation, cond, nSub) {
   for (const pos of ['DF', 'MF', 'FW']) {
     let n = need[pos];
     for (const p of field) { if (n <= 0) break; if (p.pos === pos && !st.includes(p)) { st.push(p); n--; } }
+    need[pos] = n;
   }
-  for (const p of field) { if (st.length >= 5) break; if (!st.includes(p)) st.push(p); }
-  const rest = field.filter((p) => !st.includes(p));
-  const subs = rest.slice(0, nSub == null ? 4 : nSub);
-  return { starters: [gks[0] ? gks[0].idx : st.pop().idx].concat(st.slice(0, 5).map((p) => p.idx)), subs: subs.map((p) => p.idx) };
+  for (const pos of ['DF', 'FW']) {
+    for (const p of field) { if (need[pos] <= 0) break; if (p.pos === 'MF' && !st.includes(p)) { st.push(p); need[pos]--; } }
+  }
+  for (const p of field) { if (st.length >= N_FIELD) break; if (!st.includes(p)) st.push(p); }
+  const rest = field.filter((p) => !st.includes(p)).concat(gks.slice(1));
+  const subs = rest.slice(0, nSub == null ? N_SUB_FRIENDLY : nSub);
+  return { starters: [gks[0] ? gks[0].idx : st.pop().idx].concat(st.slice(0, N_FIELD).map((p) => p.idx)), subs: subs.map((p) => p.idx) };
 }
-function autoEntry(code) {
+function autoEntry(code, style) {
   const infos = TEAMS[code].players.map((_, i) => playerInfo(code, i));
-  const by = (pos) => infos.filter((p) => p.pos === pos).sort((a, b) => b.ovr - a.ovr);
+  const key = style && STYLES[style] ? STYLES[style].key : null;
+  const sc = (p) => (key && !p.isGK ? p.ovr + keyZ(p, key) * 4 : p.ovr);
+  const by = (pos) => infos.filter((p) => p.pos === pos).sort((a, b) => sc(b) - sc(a));
   const pick = [].concat(by('GK').slice(0, 2), by('DF').slice(0, 3), by('MF').slice(0, 3), by('FW').slice(0, 2));
-  const rest = infos.filter((p) => !p.isGK && !pick.includes(p)).sort((a, b) => b.ovr - a.ovr);
-  while (pick.length < 12 && rest.length) pick.push(rest.shift());
+  const rest = infos.filter((p) => !p.isGK && !pick.includes(p)).sort((a, b) => sc(b) - sc(a));
+  while (pick.length < N_ENTRY && rest.length) pick.push(rest.shift());
   return pick.map((p) => p.idx);
 }
 function aiTactic(code) {
@@ -38,11 +83,10 @@ function teamFit(code, starters, formation, style) {
   const field = starters.map((i) => playerInfo(code, i)).filter((p) => !p.isGK);
   if (!field.length) return 50;
   const key = STYLES[style].key;
-  const avg = field.reduce((a, p) => a + p.stats[key], 0) / field.length;
-  const need = formCounts(formation);
-  let mis = 0;
-  for (const pos of ['DF', 'MF', 'FW']) mis += Math.abs(need[pos] - field.filter((p) => p.pos === pos).length);
-  return Math.round(U.clamp(42 + (avg - 62) * 1.7 - mis * 3, 30, 99));
+  const z = field.reduce((a, p) => a + keyZ(p, key), 0) / field.length;
+  const ovr = field.reduce((a, p) => a + p.ovr, 0) / field.length;
+  const mis = posMismatch(formCounts(formation), field);
+  return Math.round(U.clamp(64 + z * 13 + (ovr - 80) * 0.9 - mis * 4, 30, 99));
 }
 function poisson(l) { let L = Math.exp(-l), k = 0, p = 1; do { k++; p *= Math.random(); } while (p > L); return k - 1; }
 
@@ -61,8 +105,8 @@ const Tour = {
     const tac = {};
     for (const c of teams) tac[c] = aiTactic(c);
     return {
-      v: 1, mode: cfg.mode, type: cfg.type, level: cfg.level, team: cfg.team, entry: cfg.entry.slice(),
-      cond: Object.fromEntries(cfg.entry.map((i) => [i, 100])), lineup: null, tactic: cfg.tactic || { formation: '2-1-2', style: '점유형' },
+      v: 2, mode: cfg.mode, type: cfg.type, level: cfg.level, team: cfg.team, entry: cfg.entry.slice(),
+      cond: Object.fromEntries(cfg.entry.map((i) => [i, 100])), lineup: null, tactic: cfg.tactic || { formation: '2-2', style: '점유형' },
       rounds: [r0], round: 0, status: 'on', tac, started: Date.now(), last: null,
     };
   },
@@ -79,8 +123,8 @@ const Tour = {
   },
   // 시뮬레이션 경기 득점자: 선발+교체 중 슛 능력치·포지션 비중으로 뽑음
   simScorers(tr, code, n) {
-    const tac = (tr.tac && tr.tac[code]) || { formation: '2-1-2' };
-    const lu = autoLineup(code, TEAMS[code].players.map((_, i) => i), tac.formation, null, 4);
+    const tac = (tr.tac && tr.tac[code]) || { formation: '2-2' };
+    const lu = autoLineup(code, TEAMS[code].players.map((_, i) => i), tac.formation, null, 5, tac.style);
     const pool = lu.starters.concat(lu.subs).map((i) => playerInfo(code, i)).filter((p) => !p.isGK);
     const wpick = (arr, wf) => { const ws = arr.map(wf), tot = ws.reduce((x, y) => x + y, 0); let r = Math.random() * tot; for (let i = 0; i < arr.length; i++) { r -= ws[i]; if (r <= 0) return arr[i]; } return arr[arr.length - 1]; };
     const sW = { FW: 1, MF: 0.5, DF: 0.18 }, aW = { MF: 1, FW: 0.7, DF: 0.4 };
@@ -122,7 +166,7 @@ const Tour = {
     const gc = semis[0];
     let gkIdx;
     if (gc === tr.team && tr.lineup) gkIdx = tr.lineup.starters.find((i) => playerInfo(gc, i).isGK);
-    if (gkIdx == null) { const tac = (tr.tac && tr.tac[gc]) || { formation: '2-1-2' }; gkIdx = autoLineup(gc, TEAMS[gc].players.map((_, i) => i), tac.formation, null, 4).starters[0]; }
+    if (gkIdx == null) { const tac = (tr.tac && tr.tac[gc]) || { formation: '2-2' }; gkIdx = autoLineup(gc, TEAMS[gc].players.map((_, i) => i), tac.formation, null, 5).starters[0]; }
     const glove = { code: gc, idx: gkIdx, conceded: conc[gc], games: games[gc] };
     const top = st.filter((e) => e.g > 0).sort((x, y) => y.g - x.g || y.a - x.a).slice(0, 5);
     return { mvp, boot, ast, glove, top, champ };
@@ -134,7 +178,7 @@ const Tour = {
     if (sa === sb) {
       let x = 0, y = 0, n = 0;
       const pA = 0.75 + (ra - rb) / 200, pB = 0.75 + (rb - ra) / 200;
-      for (; n < 5; n++) { x += Math.random() < pA; y += Math.random() < pB; }
+      for (; n < 3; n++) { x += Math.random() < pA; y += Math.random() < pB; }
       while (x === y) { x += Math.random() < pA; y += Math.random() < pB; }
       r.pa = x; r.pb = y; r.w = x > y ? a : b;
     } else r.w = sa > sb ? a : b;
@@ -150,7 +194,7 @@ const Tour = {
     tr.rounds.push(next);
     return true;
   },
-  // res: {my, op, pk:[my,op]|null}, mins: {idx: 초}, used: [출전 명단 10명]
+  // res: {my, op, pk:[my,op]|null}, mins: {idx: 초}, used: [출전 명단 = 엔트리 10명]
   record(tr, res, mins, used, half, goals) {
     const m = this.userMatch(tr);
     const meA = m.a === tr.team;
@@ -169,14 +213,14 @@ const Tour = {
       if (x === m) continue;
       this.simFull(tr, x);
     }
-    // 피로: 풀타임 -20, 일부 출전 -10, 미출전·휴식 +15, 골키퍼 -5
+    // 피로(약하게): 풀타임 -12, 일부 출전 -6, 미출전·휴식 +15, 골키퍼 -3
     const full = half * 2;
     for (const idx of tr.entry) {
       const t = mins[idx] || 0, info = playerInfo(tr.team, idx);
       let d;
       if (t <= 0.5) d = 15;
-      else if (info.isGK) d = -5;
-      else d = t >= full * 0.75 ? -20 : -10;
+      else if (info.isGK) d = -3;
+      else d = t >= full * 0.75 ? -12 : -6;
       tr.cond[idx] = U.clamp((tr.cond[idx] != null ? tr.cond[idx] : 100) + d, 30, 100);
     }
     tr.last = { round: tr.round, res, opp: meA ? m.b : m.a };

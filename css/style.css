@@ -68,6 +68,7 @@ button{font-family:inherit;cursor:pointer;color:inherit;border:none;background:n
 .prow .ov{width:24px;text-align:right;font-weight:900;flex:none}
 .prow .cd{width:36px;text-align:right;font-size:11px;font-weight:700;flex:none}
 .prow .tr{width:40px;flex:none}
+.prow .fi{width:24px;text-align:right;font-size:11.5px;font-weight:800;flex:none}
 .prow.s1{border-color:rgba(200,240,74,.45);background:rgba(200,240,74,.09)}
 .prow.s2{border-color:rgba(127,211,255,.35);background:rgba(127,211,255,.07)}
 .prow.s3{opacity:.55}
@@ -90,6 +91,9 @@ button{font-family:inherit;cursor:pointer;color:inherit;border:none;background:n
 .sty.on{border-color:var(--acc);background:rgba(200,240,74,.08)}
 .sty b{font-size:13px;width:58px;flex:none}.sty span{font-size:11px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fit{font-size:26px;color:var(--acc)}
+.forms.f5{grid-template-columns:repeat(5,1fr);gap:7px}
+.styles.s2{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.styles.s2 .sty{justify-content:space-between}.styles.s2 .sty b{width:auto}
 
 /* 경기 HUD */
 .topbar{position:absolute;left:0;right:0;top:0;height:46px;padding:6px 12px;display:flex;align-items:center;gap:10px}
@@ -97,6 +101,7 @@ button{font-family:inherit;cursor:pointer;color:inherit;border:none;background:n
 .score{margin:0 auto;display:flex;align-items:center;gap:9px;padding:4px 14px;border-radius:10px;background:rgba(24,38,31,.92);border:1px solid var(--line);font-size:13px;font-weight:700;white-space:nowrap}
 .score .sc{font-size:22px;line-height:1}
 .score .tm{font-size:12px;color:var(--mut);min-width:70px;text-align:right}
+.score .fl{font-size:10.5px;color:var(--mut);font-weight:600;padding-left:6px;border-left:1px solid var(--line)}
 .tog{width:34px;height:20px;border-radius:10px;background:var(--line);position:relative;display:block;transition:background .15s}
 .tog i{position:absolute;left:3px;top:3px;width:14px;height:14px;border-radius:50%;background:var(--mut);transition:left .15s}
 .tog.on{background:var(--acc)}.tog.on i{left:17px;background:#0F1A17}

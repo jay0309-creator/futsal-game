@@ -5,6 +5,7 @@ const LOOKS = [
   { skin: '#8D5B45', hair: '#1E1E1E' }, { skin: '#F4D3AE', hair: '#B9A45E' },
 ];
 // 골대 252×168px (3:2 비율 유지, 이전보다 크게)
+const PK_N = 3; // 5:5 풋살: 3명씩 차고 동점이면 서든데스
 const PKG = { x0: 296, x1: 548, y0: 58, y1: 226, cx: 422, sx: 422, sy: 316 };
 const PKW = PKG.x1 - PKG.x0, PKH = PKG.y1 - PKG.y0;
 const OUTLINE = 'rgba(8,14,12,.62)';
@@ -247,14 +248,14 @@ class Shootout {
   resize(k) { this.k = k; this.bg = null; }
   kicker() { const T = this.o.teams[this.turn]; const ord = T.order; return ord[this.n[this.turn] % ord.length]; }
   keeper() { return this.o.teams[1 - this.turn].gk; }
-  sudden() { return this.n[0] >= 5 && this.n[1] >= 5; }
+  sudden() { return this.n[0] >= PK_N && this.n[1] >= PK_N; }
   score(i) { return this.kicks[i].filter((x) => x).length; }
   userKicking() { return this.o.user === this.turn; }
   userKeeping() { return this.o.user === 1 - this.turn; }
   decided() {
     const a = this.score(0), b = this.score(1), na = this.n[0], nb = this.n[1];
-    if (na <= 5 && nb <= 5 && !(na === 5 && nb === 5)) {
-      if (a + (5 - na) < b || b + (5 - nb) < a) return true;
+    if (na <= PK_N && nb <= PK_N && !(na === PK_N && nb === PK_N)) {
+      if (a + (PK_N - na) < b || b + (PK_N - nb) < a) return true;
       return false;
     }
     return na === nb && a !== b;
@@ -601,9 +602,9 @@ class Shootout {
       if (fl.complete && fl.naturalWidth) g.drawImage(fl, 24, y - 7.5, 20, 15);
       g.fillStyle = '#F2F5F3'; g.font = '700 12px "Noto Sans KR", sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle';
       g.fillText(T[i].name, 50, y);
-      const ks = this.kicks[i], tot = Math.max(5, ks.length + (this.phase !== 'end' && this.turn === i ? 1 : 0));
-      const start = Math.max(0, tot - 5);
-      for (let j = 0; j < 5; j++) {
+      const ks = this.kicks[i], tot = Math.max(PK_N, ks.length + (this.phase !== 'end' && this.turn === i ? 1 : 0));
+      const show = Math.min(tot, 5), start = tot - show;
+      for (let j = 0; j < show; j++) {
         const kidx = start + j, x = 128 + j * 17, val = ks[kidx];
         g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2);
         if (val === true) { g.fillStyle = '#C8F04A'; g.fill(); }
