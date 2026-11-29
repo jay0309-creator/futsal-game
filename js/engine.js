@@ -160,6 +160,7 @@ class Match {
       else if (b.target) ph = b.target.t === t ? 'att' : 'def';
       else ph = 'loose';
       t.ph = ph;
+      if (ph !== 'loose') t.lastPh = ph;
       const [px, py] = this.predBall(0.35);
       let best = null, bt = 1e9;
       for (const p of t.players) {
@@ -168,7 +169,7 @@ class Match {
         if (d < bt) { bt = d; best = p; }
       }
       t.chaser = best;
-      t.pressers = [];
+      t.pressers = []; t.cover = null;
       if (ph === 'def' && b.owner && !b.owner.hands) {
         const S = STYLES[t.style];
         let n = S.press, pd = S.pressDist;
@@ -177,6 +178,7 @@ class Match {
         const cand = t.players.filter((p) => !p.isGK && p.state === 'ok')
           .sort((a, c) => U.dist(a.x, a.y, b.x, b.y) - U.dist(c.x, c.y, b.x, b.y));
         cand.forEach((p, k) => { if (k === 0 || (k < n && U.dist(p.x, p.y, b.x, b.y) < pd)) t.pressers.push(p); });
+        t.cover = t.pressers.length < 3 ? (cand.find((p) => !t.pressers.includes(p)) || null) : null;
       }
       t.interceptor = null;
       if (ph === 'def' && !b.owner && b.target) {
@@ -207,7 +209,7 @@ class Match {
   }
 
   // ───── 사용자 조작 ─────
-  setCtrl(p) { if (!p || p.isGK) return; if (this.ctrl && this.ctrl !== p) { this.ctrl.mx = 0; this.ctrl.my = 0; this.ctrl.spr = false; } this.ctrl = p; this.lastSwitch = this.time; }
+  setCtrl(p, allowGK) { if (!p || (p.isGK && !allowGK)) return; if (this.ctrl && this.ctrl !== p) { this.ctrl.mx = 0; this.ctrl.my = 0; this.ctrl.spr = false; } this.ctrl = p; this.lastSwitch = this.time; }
   nearestMine(excl) {
     const b = this.ball; let best = null, bd = 1e9;
     for (const p of this.teams[0].players) {
@@ -220,7 +222,7 @@ class Match {
   switchCtrl() { const p = this.nearestMine(this.ctrl); if (p) this.setCtrl(p); }
   pickCtrl() {
     const b = this.ball;
-    if (b.owner && b.owner.t.i === 0 && !b.owner.isGK) this.setCtrl(b.owner);
+    if (b.owner && b.owner.t.i === 0) this.setCtrl(b.owner, true);
     else this.setCtrl(this.nearestMine(null));
   }
   setAuto(on) {
@@ -234,15 +236,28 @@ class Match {
     const shootDown = inp.shoot && !pv.shoot, shootUp = !inp.shoot && pv.shoot;
     pv.pass = inp.pass; pv.shoot = inp.shoot;
     if (this.auto) { this.chg = null; return; }
-    let c = this.ctrl;
-    if (!c || !this.teams[0].players.includes(c)) { this.pickCtrl(); c = this.ctrl; }
-    if (!c) return;
     const b = this.ball;
+    let c = this.ctrl;
+    if (!c || !this.teams[0].players.includes(c) || (c.isGK && b.owner !== c)) { this.pickCtrl(); c = this.ctrl; }
+    if (!c) return;
+    const gkBall = c.isGK && b.owner === c;
+    // 골키퍼가 손으로 4초 넘게 들고 있으면 공을 내려놓음 → 상대가 뺏으러 옴
+    if (gkBall) {
+      c.holdT = (c.holdT || 0) + dt;
+      if (c.hands && c.holdT > 4) {
+        c.hands = false;
+        if (this.phase === 'restart') { this.phase = 'play'; this.rs = null; }
+        this.ev.push({ type: 'gkdrop' });
+      }
+    }
     const m = Math.hypot(inp.mx, inp.my);
     const taker = this.phase === 'restart' && this.rs && this.rs.taker === c;
     const incoming = !b.owner && b.target === c;
     if (taker) {
       if (this.rs.ready && m > 0.3) c.aimFace = Math.atan2(inp.my, inp.mx);
+    } else if (gkBall && c.hands) {
+      c.mx = 0; c.my = 0; c.spr = false;
+      if (m > 0.3) c.aimFace = Math.atan2(inp.my, inp.mx);
     } else if (incoming && m < 0.2) {
       const [tx, ty] = this.receiveTarget(c);
       const d = U.dist(c.x, c.y, tx, ty);
@@ -259,7 +274,8 @@ class Match {
       else if (!(this.phase === 'restart' && this.rs && this.rs.t === c.t)) this.switchCtrl();
     }
     if (shootDown) {
-      if (mine || incoming || (!b.owner && U.dist(c.x, c.y, b.x, b.y) < 3)) this.chg = { k: 'shoot', t: 0 };
+      if (gkBall) { if (c.ctl <= 0 && !(taker && !this.rs.ready)) this.userKick(c, 'long', 0); else this.queued = { k: 'long', pw: 0, t: 0.8 }; }
+      else if (mine || incoming || (!b.owner && U.dist(c.x, c.y, b.x, b.y) < 3)) this.chg = { k: 'shoot', t: 0 };
       else if (b.owner && b.owner.t !== c.t) this.tackle(c);
     }
     if (this.chg && b.owner && b.owner.t !== c.t) this.chg = null;
@@ -289,14 +305,15 @@ class Match {
   userKick(c, k, pw) {
     const inp = this.input;
     const aim = this.userAim(c);
-    if (k === 'pass') {
-      const tgt = this.pickPassTarget(c, aim);
+    if (k === 'pass' || k === 'long') {
+      const mode = c.isGK ? (k === 'long' ? 'long' : 'short') : null;
+      const tgt = this.pickPassTarget(c, aim, mode);
       if (tgt) {
-        const o = this.other(c.t);
-        const lob = this.laneOpen(c, tgt, o) < 0.3 && U.dist(c.x, c.y, tgt.x, tgt.y) > 9;
+        const o = this.other(c.t), d = U.dist(c.x, c.y, tgt.x, tgt.y);
+        const lob = mode === 'long' ? (this.laneOpen(c, tgt, o) < 0.5 || d > 18) : mode === 'short' ? false : this.laneOpen(c, tgt, o) < 0.3 && d > 9;
         this.passTo(c, tgt, lob, 1);
-        if (!tgt.isGK) this.setCtrl(tgt);
-      } else this.passDir(c, aim, 10, false);
+        if (!tgt.isGK) this.setCtrl(tgt); else this.setCtrl(this.nearestMine(c));
+      } else { this.passDir(c, aim, mode === 'long' ? 24 : 10, mode === 'long'); this.setCtrl(this.nearestMine(c)); }
     } else {
       let ty;
       if (Math.abs(inp.my) > 0.35) ty = inp.my < 0 ? 9.95 : 12.05;
@@ -305,7 +322,7 @@ class Match {
     }
   }
   // 누르면 바로: 방향(조이스틱/바라보는 쪽)과 패스 길·빈 공간을 함께 보고 가장 좋은 동료를 고름
-  pickPassTarget(c, aim) {
+  pickPassTarget(c, aim, mode) {
     const o = this.other(c.t), inp = this.input;
     const steer = Math.hypot(inp.mx, inp.my) > 0.3 ? 1.5 : 0.8;
     const wide = c.tr.has('플레이메이커') ? 0.8 : 1;
@@ -315,7 +332,9 @@ class Match {
       const a = Math.abs(U.angDiff(Math.atan2(m.y - c.y, m.x - c.x), aim));
       const d = U.dist(c.x, c.y, m.x, m.y);
       let sc = a * steer * wide + (1 - this.laneOpen(c, m, o)) * 0.6 + (1 - U.clamp((this.nearestOpp(m, o) - 0.8) / 4, 0, 1)) * 0.3;
-      if (d > 20) sc += (d - 20) / 10;
+      if (mode === 'short') { if (d > 15) sc += (d - 15) / 5; }
+      else if (mode === 'long') { if (d < 13) sc += (13 - d) / 5; }
+      else if (d > 20) sc += (d - 20) / 10;
       if (d < 2.5) sc += 0.6;
       if (m.isGK) sc += 0.9;
       if (sc < bs) { bs = sc; best = m; }
@@ -326,7 +345,7 @@ class Match {
   previewPass() {
     const c = this.ctrl;
     if (!c || this.auto || this.ball.owner !== c || this.chg) return null;
-    const m = this.pickPassTarget(c, this.userAim(c));
+    const m = this.pickPassTarget(c, this.userAim(c), c.isGK ? 'short' : null);
     return m ? { x: m.x, y: m.y, p: m } : null;
   }
 
@@ -364,6 +383,7 @@ class Match {
     if (lob && p.tr.has('크로스 장인')) { tx = U.lerp(tx, m.x, .3); ty = U.lerp(ty, m.y, .3); }
     tx = U.clamp(tx, 0.5, 43.5); ty = U.clamp(ty, 0.5, 21.5);
     this.kickTo(p, tx, ty, lob, lvMul, m);
+    this.passMove(p);
   }
   passDir(p, ang, D, lob) {
     const b = this.ball;
@@ -564,20 +584,25 @@ class Match {
     const t = p.t, b = this.ball, S = STYLES[t.style], ord = t.order;
     const F = FORMATIONS[t.formation].slots[p.slot] || [.3, .6, .5];
     const bf = this.fx(t, b.x);
+    const ph = t.ph === 'loose' ? (t.lastPh || 'loose') : t.ph; // 루즈볼 땐 직전 모양 유지
     let af, w;
-    if (t.ph === 'att') {
-      af = U.clamp(0.3 + bf / 44 * 0.85, 0.25, 1) + (ord === 'attack' ? 0.25 : ord === 'keep' ? -0.05 : 0);
-      w = S.width * 1.05;
-    } else if (t.ph === 'def') {
+    if (ph === 'att') {
+      af = U.clamp(0.42 + bf / 44 * 0.65, 0.4, 1) + (ord === 'attack' ? 0.2 : ord === 'keep' ? -0.05 : 0);
+      w = S.width * 1.12; // 아래에서 ws로 조정
+    } else if (ph === 'def') {
       af = U.clamp(bf / 44 * 0.55 - 0.05 + S.line, 0, 0.7) + (ord === 'drop' ? -0.25 : ord === 'press' ? 0.15 : 0);
       w = S.width * 0.9 * (ord === 'drop' ? 0.85 : 1);
     } else { af = U.clamp(bf / 44 * 0.7, 0.1, 0.8); w = S.width; }
     af = U.clamp(af, 0, 1.15);
+    // 공격 땐 앞선수는 더 높게, 뒷선수는 조금 낮게 → 세로로 길게
+    if (ph === 'att') af = U.clamp(af + (F[1] - 0.62) * 0.6, 0, 1.15);
     let f = U.lerp(F[0], F[1], af) * 44;
-    let y = 11 + (F[2] - 0.5) * 22 * w * 0.95;
-    y += (b.y - y) * (t.ph === 'def' ? 0.35 : 0.18);
-    if (t.ph === 'def') f = Math.min(f, bf - 1.5 + (F[0] > 0.4 ? 4 : 0));
-    f = U.clamp(f, 2, 42.5); y = U.clamp(y, 1, 21);
+    // 공격 땐 좌우로 넓게(가로폭 약 15m), 수비 땐 좁게
+    const ws = ph === 'att' ? 1.6 : 0.95;
+    let y = 11 + (F[2] - 0.5) * 22 * w / 1.12 * ws;
+    y += (b.y - y) * (ph === 'def' ? 0.28 : 0.1);
+    if (ph === 'def') f = Math.min(f, bf - 1.5 + (F[0] > 0.4 ? 4 : 0));
+    f = U.clamp(f, 2, 42.5); y = U.clamp(y, 1.5, 20.5);
     return [this.wx(t, f), y];
   }
   think(p) {
@@ -597,8 +622,8 @@ class Match {
           const f = Math.min(41, Math.max(this.fx(t, p.x) + 2, deep + 3));
           tx = this.wx(t, f); ty = U.clamp(p.y + (11 - p.y) * 0.4 + U.randn() * 2, 2, 20);
           p.runT = 1.4 + Math.random() * 0.6; p.spr = true;
-        }
-      }
+        } else [tx, ty] = this.findSpace(p, tx, ty);
+      } else [tx, ty] = this.findSpace(p, tx, ty);
     } else if (t.ph === 'def') {
       if (t.pressers.includes(p) && b.owner) {
         const ogx = t.dir > 0 ? 0 : 44;
@@ -609,9 +634,14 @@ class Match {
         const ogx = t.dir > 0 ? 0 : 44, r = b.target;
         const ux = ogx - r.x, uy = 11 - r.y, L = Math.hypot(ux, uy) || 1;
         tx = r.x + ux / L * 1.0; ty = r.y + uy / L * 1.0; p.spr = true;
+      } else if (t.cover === p && b.owner) {
+        // 커버: 압박하는 동료 뒤, 공과 우리 골문 사이
+        const ogx = t.dir > 0 ? 0 : 44;
+        const ux = ogx - b.x, uy = 11 - b.y, L = Math.hypot(ux, uy) || 1, k = Math.min(5.5, L * 0.5);
+        tx = b.x + ux / L * k; ty = U.lerp(b.y + uy / L * k, 11, 0.15);
       } else {
-        // 마킹: 내 자리 근처 상대
-        let mk = null, md = 7;
+        // 지역 수비: 내 구역(5m 안)에 들어온 상대만 느슨하게 막음
+        let mk = null, md = 5;
         for (const q of o.players) {
           if (q.isGK || q === b.owner) continue;
           const d = U.dist(tx, ty, q.x, q.y);
@@ -620,9 +650,19 @@ class Match {
         if (mk) {
           const ogx = t.dir > 0 ? 0 : 44;
           const ux = ogx - mk.x, uy = 11 - mk.y, L = Math.hypot(ux, uy) || 1;
-          let gx = mk.x + ux / L * 1.6, gy = mk.y + uy / L * 1.6;
+          let gx = mk.x + ux / L * 1.8, gy = mk.y + uy / L * 1.8;
           if (p.tr.has('커버 장인') && b.owner) { gx = U.lerp(b.x, mk.x, 0.6); gy = U.lerp(b.y, mk.y, 0.6); }
-          tx = U.lerp(tx, gx, 0.55); ty = U.lerp(ty, gy, 0.55);
+          tx = U.lerp(tx, gx, 0.45); ty = U.lerp(ty, gy, 0.45);
+        }
+        // 압박·커버가 아니면 공에서 떨어져 자기 구역 유지 (우리 골문 앞에서만 촘촘하게)
+        const ogx = t.dir > 0 ? 0 : 44;
+        const R0 = this.fx(t, b.x) < 10 ? 3.5 : 6;
+        const d = U.dist(tx, ty, b.x, b.y);
+        if (d < R0) {
+          let ux = tx - b.x, uy = ty - b.y;
+          if (d < 0.1) { ux = ogx - b.x; uy = 11 - b.y; }
+          const L = Math.hypot(ux, uy) || 1;
+          tx = b.x + ux / L * R0; ty = b.y + uy / L * R0;
         }
       }
     }
@@ -633,6 +673,8 @@ class Match {
       if (d < 2.5 && d > 0.01) { tx += dx / d * (2.5 - d) * 0.6; ty += dy / d * (2.5 - d) * 0.6; }
     }
     p.tx = U.clamp(tx, 0.3, 43.7); p.ty = U.clamp(ty, 0.3, 21.7);
+    // 자리에서 많이 벗어났으면 달려서 대형 회복
+    if (!p.spr && U.dist(p.x, p.y, p.tx, p.ty) > 7 && p.gauge > 0.6) p.spr = true;
   }
   thinkRestart(p) {
     const rs = this.rs, b = this.ball;
@@ -645,6 +687,44 @@ class Match {
       if (d < 4) { const k = 4 / Math.max(d, 0.01); tx = b.x + (tx - b.x) * k; ty = b.y + (ty - b.y) * k; }
     }
     p.tx = U.clamp(tx, 0.3, 43.7); p.ty = U.clamp(ty, 0.3, 21.7); p.spr = false;
+  }
+  // 자기 자리 주변 17곳 중 상대와 멀고, 공 가진 동료와 패스 길이 열리고, 동료와 안 겹치는 곳
+  findSpace(p, bx, by) {
+    const t = p.t, o = this.other(t), b = this.ball, c = b.owner && b.owner.t === t ? b.owner : null;
+    if (!this.spOff) {
+      this.spOff = [[0, 0]];
+      for (const r of [3, 5.5]) for (let k = 0; k < 8; k++) this.spOff.push([Math.cos(k * Math.PI / 4) * r, Math.sin(k * Math.PI / 4) * r]);
+    }
+    let best = 0, bs = -1e9;
+    this.spOff.forEach(([dx, dy], k) => {
+      const x = bx + dx, y = by + dy;
+      if (x < 1.5 || x > 42.5 || y < 1.2 || y > 20.8) return;
+      let od = 9;
+      for (const q of o.players) od = Math.min(od, U.dist(x, y, q.x, q.y));
+      let sc = Math.min(od, 5) / 5;
+      if (c) {
+        let lane = 9;
+        for (const q of o.players) { const s2 = segDist(q.x, q.y, c.x, c.y, x, y); if (s2.t > .1 && s2.t < .95) lane = Math.min(lane, s2.d); }
+        sc += U.clamp((lane - 0.5) / 2, 0, 1) * 0.7;
+        const dc = U.dist(c.x, c.y, x, y);
+        if (dc < 4) sc -= 0.4; else if (dc > 20) sc -= (dc - 20) / 10;
+      }
+      sc += (this.fx(t, x) - this.fx(t, bx)) / 10 * 0.25;
+      for (const q of t.players) { if (q === p || q.isGK || q === c) continue; if (U.dist(x, y, q.x, q.y) < 3.5) sc -= 0.45; }
+      sc -= Math.hypot(dx, dy) / 15;
+      if (k === p.spo) sc += 0.12;
+      if (sc > bs) { bs = sc; best = k; }
+    });
+    p.spo = best;
+    return [bx + this.spOff[best][0], by + this.spOff[best][1]];
+  }
+  // 패스하고 앞 공간으로 뛰어들기
+  passMove(p) {
+    if (p.isGK || (p === this.ctrl && !this.auto)) return;
+    const t = p.t, f = this.fx(t, p.x);
+    if (f > 39) return;
+    const [x, y] = this.findSpace(p, this.wx(t, Math.min(39, f + 5)), p.y + (11 - p.y) * 0.2);
+    p.tx = x; p.ty = y; p.runT = 1.0 + Math.random() * 0.5; p.spr = p.gauge > 0.35;
   }
   supportPos(p) {
     const t = p.t, c = this.ball.owner || p, o = this.other(t);
@@ -1065,8 +1145,9 @@ class Match {
     p.decT = lv.react * (0.6 + Math.random() * 0.6) * STYLES[p.t.style].tempo + p.ctl;
     p.hands = p.isGK && inBoxF(this.fx(p.t, b.x), b.y);
     if (p.hands) p.decT = 0.8 + Math.random() * 0.7;
+    p.holdT = 0;
     if (!this.auto) {
-      if (p.t.i === 0 && !p.isGK) this.setCtrl(p);
+      if (p.t.i === 0) this.setCtrl(p, true);
       else if (p.t.i === 1 && wasTeam !== p.t && this.time - this.lastSwitch > 0.3) { const n = this.nearestMine(null); if (n) this.setCtrl(n); }
     }
     if (this.phase === 'restart' && this.rs && p === this.rs.taker) { this.rs.ready = true; this.rs.t0 = 0; }
@@ -1113,6 +1194,7 @@ class Match {
       b.x = gx; b.y = 11;
       this.rs = { type, t, x: gx, y: 11, taker, t0: 0, ready: false };
       this.gainBall(taker); taker.hands = true; taker.decT = 1.0 + Math.random() * 0.5;
+      if (taker === this.ctrl) taker.aimFace = taker.face;
     } else {
       b.x = x; b.y = y;
       let bd = 1e9;
@@ -1143,7 +1225,7 @@ class Match {
     } else {
       b.x = rs.x; b.y = rs.y;
       if (p.hands) { b.x = p.x + Math.cos(p.face) * .3; b.y = p.y + Math.sin(p.face) * .3; }
-      if (p === this.ctrl && !this.auto && rs.t0 > 7) this.restartKick(p);
+      if (p === this.ctrl && !this.auto && !p.isGK && rs.t0 > 7) this.restartKick(p);
     }
   }
   kickoff(ti) {

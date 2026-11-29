@@ -411,7 +411,7 @@ const App = {
       if (coarse()) {
         h += `<div class="ctl" id="ctl"><div class="jzone" id="jz"></div><div class="joy" id="joy" style="left:80px;top:270px"><i></i></div>
           <button class="abtn run" id="b-run">달리기</button><button class="abtn pass" id="b-pass">패스</button><button class="abtn shoot" id="b-shoot">슛</button></div>`;
-      } else h += '<div class="keys"><b>방향키</b> 이동 · <b>S</b> 패스/전환 · <b>D</b> 슛/태클 · <b>E</b> 달리기 · <b>Esc</b> 일시정지</div>';
+      } else h += '<div class="keys"><b>방향키</b> 이동 · <b>S</b> 패스/전환 · <b>D</b> 슛/태클 · <b>E</b> 달리기 · 키퍼: <b>S</b> 짧게 <b>D</b> 길게 · <b>Esc</b> 일시정지</div>';
       h += `<div class="stam" id="h-stam" style="${coarse() ? '' : 'left:auto;right:12px;transform:none'}">경기 체력 <span class="bar"><i></i></span><span id="h-stv"></span></div>`;
     }
     this.hud.innerHTML = h;
@@ -438,9 +438,10 @@ const App = {
         const sv = $('#h-stv', this.hud); if (sv) sv.textContent = v + '%';
       }
       const b = m.ball, att = (b.owner && b.owner.t === t0) || (!b.owner && b.target && b.target.t === t0) || !b.owner;
+      const gk = c && c.isGK && b.owner === c;
       const bp = $('#b-pass', this.hud), bs = $('#b-shoot', this.hud);
-      if (bp) bp.textContent = att ? '패스' : '전환';
-      if (bs) bs.textContent = att ? '슛' : '태클';
+      if (bp) bp.textContent = gk ? '짧게' : att ? '패스' : '전환';
+      if (bs) bs.textContent = gk ? '길게' : att ? '슛' : '태클';
     } else {
       for (const k of Object.keys(ORDERS)) {
         const el = $('#o-' + k, this.hud); if (!el) continue;
@@ -473,6 +474,7 @@ const App = {
       else if (e.type === 'tackle' && e.ok) this.ren.addFx({ kind: 'burst', x: e.x, y: e.y, dur: 350, color: e.team === 0 ? '#C8F04A' : '#FF9F43' }, now);
       else if (e.type === 'sub') this.toast(`${m.teams[e.team].name} 교체: ${e.out} → ${e.in}`, 1800);
       else if (e.type === 'order' && e.team === 1) this.toast(`${m.teams[1].name} 지시: ${ORDERS[e.id]}`, 1500);
+      else if (e.type === 'gkdrop') this.toast('4초가 지나 골키퍼가 공을 내려놨어요 · 상대가 뺏으러 와요', 1800);
     }
   },
   onGoal(g) {
@@ -741,14 +743,16 @@ const App = {
     const champ = fm && fm.w;
     const labels = ['16강', '8강', '4강', '결승', '4강', '8강', '16강'].map((l, i) => `<div class="rlab" style="left:${X[i]}px">${l}</div>`).join('');
     const um = tr.status === 'on' ? Tour.userMatch(tr) : null;
+    const more = tr.status === 'out' && tr.rounds[tr.rounds.length - 1].length > 1;
+    const nextName = more ? ROUND_NAMES[tr.rounds.length] : null;
     const opp = um ? Tour.opp(tr) : null;
     let status = '';
-    if (tr.status === 'out') status = `<span style="color:var(--warn);font-weight:700">${ROUND_NAMES[tr.last.round]} 탈락</span>`;
+    if (tr.status === 'out') status = `<span style="color:var(--warn);font-weight:700">${ROUND_NAMES[tr.last.round]} 탈락</span>${champ ? `<span style="color:var(--gold);font-weight:700;margin-left:6px">· 우승 ${TEAMS[champ].name}</span>` : ''}`;
     else if (tr.status === 'champ') status = '<span style="color:var(--gold);font-weight:700">우승!</span>';
     this.set(`<div class="scr" style="gap:6px">
       <div class="hdr"><button class="back" data-a="home" aria-label="메인으로">${IC.back}</button><h2>토너먼트 · ${tr.status === 'on' ? ROUND_NAMES[tr.round] : '종료'}</h2>
         <span style="font-size:11.5px;color:var(--mut)">${tr.mode === 'manager' ? '감독 모드' : '직접 플레이'} · ${tr.type === 'challenge' ? '도전' : '일반'} · 난이도 ${Tour.level(tr)} · 자동 저장됨</span> ${status}
-        <div style="margin-left:auto;display:flex;gap:6px">${tr.status === 'on' ? `<button class="btn pri sm" data-a="prep">${ROUND_NAMES[tr.round]} 준비 · vs ${TEAMS[opp].name}</button>` : `<button class="btn sm" data-a="home">메인으로</button>${tr.status === 'champ' ? '<button class="btn pri sm" data-a="cup">우승 화면</button>' : ''}`}</div></div>
+        <div style="margin-left:auto;display:flex;gap:6px">${tr.status === 'on' ? `<button class="btn pri sm" data-a="prep">${ROUND_NAMES[tr.round]} 준비 · vs ${TEAMS[opp].name}</button>` : `<button class="btn sm" data-a="home">메인으로</button>${tr.status === 'champ' ? '<button class="btn pri sm" data-a="cup">우승 화면</button>' : ''}${more ? `<button class="btn pri sm" data-a="nextr">다음 · ${nextName} 결과</button>` : ''}`}</div></div>
       <div class="brk">
         <svg width="844" height="320" style="position:absolute;left:-16px;top:0;pointer-events:none" aria-hidden="true"><g transform="translate(16 0)"><path d="${lines.join(' ')}" fill="none" stroke="#3A4E44" stroke-width="1.5"/></g></svg>
         <div style="position:absolute;left:-16px;top:0;width:844px;height:320px">${labels}${boxes.join('')}
@@ -758,6 +762,7 @@ const App = {
       </div></div>`, {
       home: () => this.main(),
       prep: () => { this.st.sel = null; this.squad('tmatch'); },
+      nextr: () => { Tour.simNext(tr); U.store.set('tour_' + tr.mode, tr); this.bracket(); },
       cup: () => this.champion(),
     });
   },

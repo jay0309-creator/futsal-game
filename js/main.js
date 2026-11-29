@@ -5,13 +5,15 @@ function stagePt(e) {
   return { x: (e.clientX - r.left) / App.scale, y: (e.clientY - r.top) / App.scale };
 }
 const Input = {
-  keys: {}, tj: { id: null, cx: 0, cy: 0, x: 0, y: 0 }, tb: { pass: false, shoot: false, run: false },
+  keys: {}, latch: { pass: false, shoot: false }, tj: { id: null, cx: 0, cy: 0, x: 0, y: 0 }, tb: { pass: false, shoot: false, run: false },
   init() {
     const map = { ArrowLeft: 1, ArrowRight: 1, ArrowUp: 1, ArrowDown: 1, KeyS: 1, KeyD: 1, KeyE: 1 };
     addEventListener('keydown', (e) => {
       if (map[e.code]) e.preventDefault();
       if (e.repeat) return;
       this.keys[e.code] = true;
+      if (e.code === 'KeyS') this.latch.pass = true;
+      if (e.code === 'KeyD') this.latch.shoot = true;
       SFX.init();
       if (e.code === 'Escape' || e.code === 'KeyP') App.togglePause();
       if ((e.code === 'KeyD' || e.code === 'Space' || e.code === 'Enter') && App.ov.querySelector('.goal')) App.endGoal();
@@ -19,13 +21,16 @@ const Input = {
     addEventListener('keyup', (e) => { this.keys[e.code] = false; });
     addEventListener('blur', () => this.reset());
   },
-  reset() { this.keys = {}; this.tj.id = null; this.tj.x = this.tj.y = 0; this.tb = { pass: false, shoot: false, run: false }; },
+  reset() { this.keys = {}; this.latch = { pass: false, shoot: false }; this.tj.id = null; this.tj.x = this.tj.y = 0; this.tb = { pass: false, shoot: false, run: false }; },
   read() {
     const k = this.keys;
     let mx = (k.ArrowRight ? 1 : 0) - (k.ArrowLeft ? 1 : 0), my = (k.ArrowDown ? 1 : 0) - (k.ArrowUp ? 1 : 0);
     const m = Math.hypot(mx, my); if (m > 1) { mx /= m; my /= m; }
     if (this.tj.id != null) { mx = this.tj.x; my = this.tj.y; }
-    return { mx, my, pass: !!k.KeyS || this.tb.pass, shoot: !!k.KeyD || this.tb.shoot, sprint: !!k.KeyE || this.tb.run };
+    // 아주 짧게 눌러도 한 프레임은 눌린 것으로 처리
+    const pass = !!k.KeyS || this.tb.pass || this.latch.pass, shoot = !!k.KeyD || this.tb.shoot || this.latch.shoot;
+    this.latch.pass = false; this.latch.shoot = false;
+    return { mx, my, pass, shoot, sprint: !!k.KeyE || this.tb.run };
   },
   bindTouch(root) {
     const jz = $('#jz', root), joy = $('#joy', root);
@@ -61,7 +66,7 @@ const Input = {
     const bind = (id, key) => {
       const b = $('#' + id, root); if (!b) return;
       let pid = null;
-      b.addEventListener('pointerdown', (e) => { e.preventDefault(); SFX.init(); pid = e.pointerId; try { b.setPointerCapture(pid); } catch (er) {} this.tb[key] = true; b.classList.add('dn'); });
+      b.addEventListener('pointerdown', (e) => { e.preventDefault(); SFX.init(); pid = e.pointerId; try { b.setPointerCapture(pid); } catch (er) {} this.tb[key] = true; if (this.latch[key] !== undefined) this.latch[key] = true; b.classList.add('dn'); });
       const up = (e) => { if (e.pointerId !== pid) return; pid = null; this.tb[key] = false; b.classList.remove('dn'); };
       b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up);
       b.addEventListener('contextmenu', (e) => e.preventDefault());

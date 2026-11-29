@@ -82,6 +82,16 @@ const Tour = {
     } else r.w = sa > sb ? a : b;
     return r;
   },
+  // 탈락 뒤: 다음 라운드를 결과만 계산
+  simNext(tr) {
+    const cur = tr.rounds[tr.rounds.length - 1];
+    if (cur.length <= 1 || cur.some((m) => !m.w)) return false;
+    const next = [];
+    for (let i = 0; i < cur.length; i += 2) next.push({ a: cur[i].w, b: cur[i + 1].w });
+    for (const x of next) Object.assign(x, this.sim(x.a, x.b));
+    tr.rounds.push(next);
+    return true;
+  },
   // res: {my, op, pk:[my,op]|null}, mins: {idx: 초}, used: [출전 명단 10명]
   record(tr, res, mins, used, half) {
     const m = this.userMatch(tr);
