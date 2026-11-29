@@ -91,7 +91,9 @@ function loop(ts) {
   requestAnimationFrame(loop);
   const dt = Math.min(0.1, (ts - lastTs) / 1000 || 0);
   lastTs = ts;
-  if (App.scene === 'match' && App.match) {
+  if (App.scene === 'match' && App.match && App.rep) {
+    App.drawReplay(dt, ts);
+  } else if (App.scene === 'match' && App.match) {
     const m = App.match;
     if (!m.auto) m.input = Input.read();
     acc += dt * App.speed;
@@ -112,6 +114,10 @@ function loop(ts) {
   }
 }
 
+// 홈 화면에 추가(PWA)·오프라인 실행용
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
+}
 window.addEventListener('DOMContentLoaded', () => {
   App.init();
   Input.init();

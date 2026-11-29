@@ -347,7 +347,7 @@ class Shootout {
     if (this.userKeeping() && this.userZone) gz = this.userZone;
     else {
       const lvl = this.o.user === 1 - this.turn ? 3 : this.o.level;
-      const read = 0.06 + lvl * 0.035 + (gk.traits.includes('PK 장인') ? 0.1 : 0) + ((gk.isGK ? gk.stats.gpos : 50) - 75) / 300;
+      const read = 0.06 + lvl * 0.025 + (gk.traits.includes('PK 장인') ? 0.1 : 0) + ((gk.isGK ? gk.stats.gpos : 50) - 75) / 300;
       if (Math.random() < read) gz = { c: col(u), r: row(v) };
       else { const r = Math.random(); gz = { c: r < 0.38 ? 0 : r < 0.62 ? 1 : 2, r: Math.random() < .5 ? 0 : 1 }; }
     }

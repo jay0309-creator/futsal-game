@@ -6,10 +6,12 @@ const IC = {
   trophy: (s, c) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c || 'currentColor'}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>`,
   clip: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#C8F04A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9zM9 12h6M9 16h4"/></svg>',
 };
-const LV_NAME = ['', '입문', '쉬움', '보통', '어려움', '최상'];
+const LV_NAME = ['', '입문', '쉬움', '보통', '조금 어려움', '어려움', '매우 어려움', '최상'];
 // 선수 목록에 보여줄 핵심 능력치 3개: 전술 스타일별 / (엔트리처럼 전술 전이면) 포지션별
 const STYLE_STATS = { '점유형': ['pas', 'drb', 'sta'], '역습형': ['spd', 'sho', 'pas'], '전방압박': ['sta', 'def', 'spd'], '측면공격': ['drb', 'spd', 'pas'], '밀집수비': ['def', 'sta', 'pas'], '피보 플레이': ['sho', 'drb', 'pas'], '하프 압박': ['def', 'sta', 'spd'], '빠른 원터치': ['pas', 'spd', 'drb'] };
 const POS_STATS = { DF: ['def', 'spd', 'pas'], MF: ['pas', 'drb', 'sta'], FW: ['sho', 'spd', 'drb'] };
+// 상대(컴퓨터) 팀 스타일별 세부 지시 [패스 거리, 슛 빈도]
+const STYLE_PLAN = { '점유형': ['short', 'low'], '역습형': ['long', 'mid'], '전방압박': ['mid', 'high'], '측면공격': ['mid', 'mid'], '밀집수비': ['long', 'low'], '피보 플레이': ['mid', 'high'], '하프 압박': ['mid', 'mid'], '빠른 원터치': ['short', 'mid'] };
 const STAT_NAMES = { spd: '속도', drb: '드리블', pas: '패스', sho: '슛', def: '수비', sta: '체력', rea: '반응', gpos: '위치', kick: '킥' };
 const STYLE_KEY_TXT = { pas: '패스', spd: '속도', sta: '체력', drb: '드리블', def: '수비', sho: '슛' };
 const coarse = () => !!(window.matchMedia && matchMedia('(pointer:coarse)').matches);
@@ -63,6 +65,71 @@ const App = {
     const sc = this.ui.querySelector('.scroll'); if (sc) sc.scrollTop = 0;
     this.stage.scrollTop = 0; this.stage.scrollLeft = 0; this.ui.scrollTop = 0;
   },
+  settingsModal() {
+    const S = this.settings, items = [['sound', '소리'], ['vibe', '진동 (안드로이드)'], ['replay', '골 리플레이'], ['cast', '중계 문구']];
+    const on = (k) => (k === 'sound' ? SFX.on : S[k] !== false);
+    const draw = () => {
+      const d = document.createElement('div'); d.className = 'dim'; d.style.zIndex = 30;
+      d.innerHTML = `<div class="modal" style="width:320px;gap:8px"><b class="disp" style="font-size:18px">설정</b>
+        ${items.map(([k, n]) => `<button class="hb" data-a="sg.t" data-k="${k}" style="justify-content:space-between;width:100%">${n} <span class="tog ${on(k) ? 'on' : ''}"><i></i></span></button>`).join('')}
+        <div style="display:flex;justify-content:flex-end"><button class="btn sm pri" data-a="sg.c">닫기</button></div></div>`;
+      const old = $('.dim', this.stage); if (old) old.remove();
+      this.stage.appendChild(d);
+    };
+    this.A['sg.t'] = (x) => { if (x.k === 'sound') { SFX.on = !SFX.on; S.sound = SFX.on; } else S[x.k] = !on(x.k); U.store.set('settings', S); draw(); };
+    this.A['sg.c'] = () => { const d = $('.dim', this.stage); if (d) d.remove(); };
+    draw();
+  },
+  vib(pat) { if (this.settings.vibe !== false && navigator.vibrate) { try { navigator.vibrate(pat); } catch (e) {} } },
+  // 중계 문구 (화면 아래 한 줄, 1.8초)
+  cast(txt) {
+    if (this.settings.cast === false) return;
+    const el = $('#cast', this.hud); if (!el) return;
+    el.textContent = txt; el.classList.add('on');
+    clearTimeout(this.castT); this.castT = setTimeout(() => el.classList.remove('on'), 1800);
+  },
+  // 30초 연습: 이동 → 패스 → 슛 → 수비 (상대는 느리고 태클 안 함, 시간 안 흐름)
+  startPractice() {
+    const code = this.st.team || 'KOR', opp = TEAM_ORDER.filter((c) => c !== code).sort((a, b) => TEAMS[a].ovr - TEAMS[b].ovr)[0];
+    const lu = autoLineup(code, TEAMS[code].players.map((_, i) => i), '2-2', null, 3, '점유형');
+    this.startMatch({ mode: 'play', level: 1, team: code, opp, starters: lu.starters, subs: lu.subs, formation: '2-2', style: '점유형', practice: true });
+    const m = this.match;
+    this.prac = { step: 0, dist: 0, px: null, py: null, pass: m.stats.passOk[0], shots: m.stats.shots[0] };
+    this.pracDraw();
+  },
+  pracDraw() {
+    const P = this.prac; if (!P) return;
+    const crs = coarse();
+    const steps = [
+      ['움직이기', crs ? '왼쪽 화면을 끌어서 선수 움직이기' : '방향키로 선수 움직이기'],
+      ['패스', crs ? '패스 버튼: 가려는 방향 쪽 동료에게' : 'S: 가려는 방향 쪽 동료에게 패스'],
+      ['슛', crs ? '슛 버튼으로 바로 슛 (위·아래로 구석)' : 'D: 바로 슛 (방향키 위·아래로 구석 고르기)'],
+      ['수비', crs ? '상대에게 붙어 슛 버튼 = 태클 · 패스 버튼 = 선수 바꾸기' : '상대에게 붙어 D = 태클 · S = 선수 바꾸기'],
+    ];
+    let el = $('#prac', this.hud);
+    if (!el) { el = document.createElement('div'); el.id = 'prac'; el.className = 'prac'; this.hud.appendChild(el); }
+    if (P.step >= steps.length) {
+      el.innerHTML = '<b>연습 끝!</b><span>이제 친선전이나 토너먼트로</span><button class="btn sm pri" data-a="prac.end">메인으로</button>';
+      this.A['prac.end'] = () => { this.prac = null; this.main(); };
+      return;
+    }
+    el.innerHTML = `<i>${P.step + 1}/${steps.length}</i><b>${steps[P.step][0]}</b><span>${steps[P.step][1]}</span>`;
+  },
+  pracTick() {
+    const P = this.prac, m = this.match; if (!P || !m || P.step >= 4) return;
+    const c = m.ctrl, b = m.ball;
+    if (P.step === 0 && c) { if (P.px != null) P.dist += U.dist(c.x, c.y, P.px, P.py); P.px = c.x; P.py = c.y; if (P.dist > 4) P.step = 1; }
+    else if (P.step === 1 && m.stats.passOk[0] > P.pass) { P.step = 2; P.shots = m.stats.shots[0]; }
+    else if (P.step === 2 && m.stats.shots[0] > P.shots) {
+      P.step = 3; P.wait = 1.2;
+    } else if (P.step === 3) {
+      // 수비 연습: 잠시 뒤 상대에게 공을 줌 → 다시 뺏으면 끝
+      if (P.wait > 0) { P.wait -= 0.1; if (P.wait <= 0 && m.phase === 'play' && c) { const o = m.teams[1].players.filter((p) => !p.isGK).sort((p1, p2) => U.dist(p1.x, p1.y, c.x, c.y) - U.dist(p2.x, p2.y, c.x, c.y))[0]; if (o) { b.owner = null; m.gainBall(o); P.given = true; } } }
+      else if (P.given && b.owner && b.owner.t.i === 0) P.step = 4;
+      else if (P.given && m.phase !== 'play') P.wait = 1.2;
+    } else return;
+    this.pracDraw();
+  },
   // 작은 설명 말풍선 (특성 등). 다시 누르거나 3.5초 뒤 닫힘
   popTip(el, title, text) {
     const old = $('.tpop', this.stage); if (old) { old.remove(); if (old.dataset.k === title) return; }
@@ -111,9 +178,9 @@ const App = {
         <div class="l">
           <div class="ttl-s">2026 국가대항전</div>
           <div class="ttl disp">5:5 풋살</div>
-          <div class="sub">17개국 실제 대표팀 · 한 판 3분 아케이드</div>
+          <div class="sub">17개국 실제 대표팀 · 한 판 4분 아케이드</div>
           <div class="cup">${IC.trophy(15)} 우승 기록 ${rec.champs.length}회 · ${st.mode === 'play' ? '직접 플레이' : '감독 모드'}</div>
-          <div class="mini"><button class="btn sm" data-a="rec">기록</button><button class="btn sm" data-a="credits">크레딧</button><button class="btn sm" data-a="sound">소리 ${SFX.on ? '켜짐' : '꺼짐'}</button></div>
+          <div class="mini"><button class="btn sm" data-a="rec">기록</button><button class="btn sm" data-a="credits">크레딧</button><button class="btn sm" data-a="prac">30초 연습</button><button class="btn sm" data-a="setg">설정</button></div>
         </div>
         <div class="r">
           <div class="lbl">모드</div>
@@ -132,7 +199,8 @@ const App = {
       </div>`, {
         mode: (d) => { st.mode = d.v; this.saveMenu(); draw(); },
         type: (d) => { st.type = d.v; this.saveMenu(); draw(); },
-        sound: () => { SFX.on = !SFX.on; this.settings.sound = SFX.on; U.store.set('settings', this.settings); draw(); },
+        prac: () => { this.tryFull(); this.startPractice(); },
+        setg: () => this.settingsModal(),
         rec: () => this.records(st.mode),
         credits: () => this.credits(),
         cont: () => { this.tryFull(); this.tour = U.store.get('tour_' + st.mode, null); this.bracket(); },
@@ -175,7 +243,7 @@ const App = {
         side = `<div style="display:flex;align-items:center;gap:10px">${flag(sel, 64, 48)}<div><div class="disp" style="font-size:20px;line-height:1.1">${T.name}</div><div style="font-size:10px;color:var(--mut2)">17개국 중 ${rank}위 · ${tier}</div></div></div>
           <div style="display:flex;gap:16px;align-items:flex-end;font-size:10px;color:var(--mut2)"><div>팀 전력<br><b class="disp" style="font-size:23.5px;color:var(--acc);line-height:1">${T.ovr}</b></div><div>특성 2개 선수<br><b style="font-size:13.5px;color:var(--tx)">${two}명</b></div></div>`;
       } else side = `<div style="height:84px;border:1.5px dashed var(--line2);border-radius:10px"></div>`;
-      const lvBlock = `<div class="lbl">난이도</div><div class="seg">${[1, 2, 3, 4, 5].map((l) => `<button data-a="lv" data-v="${l}" class="${st.level === l ? 'on' : ''}">${l}</button>`).join('')}</div><div style="font-size:10px;color:var(--mut)">${st.level} ${LV_NAME[st.level]} · ${st.mode === 'manager' ? '양 팀 AI 수준' : '상대 AI 수준 (우리 팀 동료는 3 고정)'}</div>`;
+      const lvBlock = `<div class="lbl">난이도</div><div class="seg">${[1, 2, 3, 4, 5, 6, 7].map((l) => `<button data-a="lv" data-v="${l}" class="${st.level === l ? 'on' : ''}">${l}</button>`).join('')}</div><div style="font-size:10px;color:var(--mut)">${st.level} ${LV_NAME[st.level]} · ${st.mode === 'manager' ? '양 팀 AI 수준' : '상대 AI 수준 (우리 팀 동료는 고정)'}</div>`;
       const ttBlock = `<div class="lbl">진행 방식</div><div class="seg"><button data-a="tt" data-v="normal" class="${st.tourType === 'normal' ? 'on' : ''}">일반</button><button data-a="tt" data-v="challenge" class="${st.tourType === 'challenge' ? 'on' : ''}">도전</button></div><div style="font-size:10px;color:var(--mut)">${st.tourType === 'normal' ? '모든 경기 같은 난이도' : '라운드마다 난이도 +1 (최대 5)'}</div>`;
       let extra = '';
       if (kind === 'opp') extra = lvBlock;
@@ -219,7 +287,7 @@ const App = {
     const autoPick = () => {
       st.sel = {};
       if (kind === 'entry') autoEntry(code, null).forEach((i) => { st.sel[i] = 1; });
-      else { const lu = autoLineup(code, pool, st.formation, cond, nSub, st.style); lu.starters.forEach((i) => { st.sel[i] = 1; }); lu.subs.forEach((i) => { st.sel[i] = 2; }); }
+      else { const lu = autoLineup(code, pool, st.formation, cond, nSub, st.style, kind === 'tmatch' ? 0.6 : 0.3); lu.starters.forEach((i) => { st.sel[i] = 1; }); lu.subs.forEach((i) => { st.sel[i] = 2; }); }
     };
     let pref = null; // 저장된 자리 순서 (같은 포메이션일 때만)
     if (!st.sel || st.selKey !== key) {
@@ -375,7 +443,7 @@ const App = {
             <div style="font-size:9px;color:var(--mut)">탭: ${kind === 'entry' ? '선택 ↔ 해제' : kind === 'tmatch' ? '선발 ↔ 교체' : '선발 → 교체 → 해제'} · 노란 특성 탭 = 설명 · 능력치 = ${showFit ? st.style : '포지션'} 핵심${showFit ? ' · 초록 = 적합도' : ''} · 오른쪽 = 종합</div>
           </div>
           <div class="card side" style="width:268px;gap:6px;padding:10px 12px">${side}
-            <div style="display:flex;gap:6px;margin-top:auto"><button class="btn sm" data-a="auto" style="flex:1">자동 선발</button><button class="btn pri sm" data-a="next" style="flex:1.4" ${valid() ? '' : 'disabled'}>${nextLbl}</button></div>
+            <div style="display:flex;gap:6px;margin-top:auto"><button class="btn sm" data-a="auto" style="flex:1">${kind === 'tmatch' ? '추천 명단' : '자동 선발'}</button><button class="btn pri sm" data-a="next" style="flex:1.4" ${valid() ? '' : 'disabled'}>${nextLbl}</button></div>
           </div>
         </div></div>`, {
         back: () => (kind === 'entry' ? this.nation('my') : this.tactic(kind)),
@@ -391,7 +459,13 @@ const App = {
         trait: (d, el) => this.popTip(el, d.t, TRAITS[d.t] || ''),
         flt: (d) => { st.filter = d.v; draw(); },
         srt: () => { st.sort = st.sort === 'ovr' ? (kind === 'entry' ? 'pos' : 'fit') : st.sort === 'fit' ? 'pos' : 'ovr'; draw(); },
-        auto: () => { autoPick(); st.selKey = key; st.slots = null; st.pick = null; syncSlots(); draw(); },
+        auto: () => {
+          autoPick(); st.selKey = key; st.slots = null; st.pick = null; syncSlots(); draw();
+          if (kind === 'tmatch') { // 컨디션 낮아 쉬게 한 선수 알려줌
+            const rest = infos.filter((p) => !p.isGK && sel[p.idx] === 2 && cond[p.idx] < 80).map((p) => `${p.name} ${cond[p.idx]}%`);
+            this.toast(rest.length ? `추천: 컨디션 낮은 ${rest.slice(0, 3).join(' · ')} 휴식` : '추천: 전술 적합도·컨디션 기준 선발', 2200);
+          }
+        },
         next: () => {
           if (!valid()) return;
           const tactic = { formation: st.formation, style: st.style, passLen: st.passLen, shotFreq: st.shotFreq };
@@ -501,6 +575,7 @@ const App = {
 
   // ───── 경기 ─────
   startMatch(c) {
+    this.prac = null; this.rep = null;
     const my = TEAMS[c.team], op = TEAMS[c.opp];
     const ot = c.oppTac || aiTactic(c.opp);
     const ol = autoLineup(c.opp, op.players.map((_, i) => i), ot.formation, null, c.tour ? 5 : N_SUB_FRIENDLY, ot.style);
@@ -512,9 +587,9 @@ const App = {
     this.set('', {});
     this.ui.style.display = 'none';
     this.match = new Match({
-      mode: c.mode, level: c.level, teams: [
+      mode: c.mode, level: c.level, practice: !!c.practice, teams: [
         { code: c.team, lineup: c.starters, bench: c.subs, kit: myKit, gkKit: myGk, formation: c.formation, style: c.style, cond: c.cond ? Object.assign({}, c.cond) : {}, slotted: !!c.slotted, passLen: c.passLen, shotFreq: c.shotFreq },
-        { code: c.opp, lineup: ol.starters, bench: ol.subs, kit: opKit, gkKit: U.colorDist(opGk, myGk) < 60 ? gkColor('#8E44AD', myKit, opKit) : opGk, formation: ot.formation, style: ot.style },
+        { code: c.opp, lineup: ol.starters, bench: ol.subs, passLen: (STYLE_PLAN[ot.style] || [])[0], shotFreq: (STYLE_PLAN[ot.style] || [])[1], kit: opKit, gkKit: U.colorDist(opGk, myGk) < 60 ? gkColor('#8E44AD', myKit, opKit) : opGk, formation: ot.formation, style: ot.style },
       ],
     });
     this.used = c.starters.concat(c.subs);
@@ -559,7 +634,9 @@ const App = {
       }
       h += `<div class="stam" id="h-stam" style="${coarse() ? '' : 'left:auto;right:12px;transform:none'}">경기 체력 <span class="bar"><i></i></span><span id="h-stv"></span></div>`;
     }
+    h += '<div class="cast" id="cast"></div>';
     this.hud.innerHTML = h;
+    if (this.prac) { this.pracDraw(); }
     Object.assign(this.A, {
       'm.panel': () => this.openPanel('pause'),
       'm.auto': () => { m.setAuto(!m.auto); this.speed = 1; Input.reset(); this.buildHud(); this.toast(m.auto ? '감독 모드 · 팀 지시와 전술로 운영' : '직접 플레이 · 공 가까운 선수를 조작', 1400); },
@@ -574,6 +651,7 @@ const App = {
   },
   updHud() {
     const m = this.match; if (!m) return;
+    if (this.prac) this.pracTick();
     const sc = $('#h-sc', this.hud); if (sc) sc.textContent = m.score[0] + ' : ' + m.score[1];
     const tm = $('#h-tm', this.hud); if (tm) tm.textContent = m.timeLabel();
     const t0 = m.teams[0];
@@ -619,11 +697,17 @@ const App = {
       else if (e.type === 'goal') this.onGoal(e.g);
       else if (e.type === 'half') { this.updHud(); setTimeout(() => this.openPanel('half'), 600); }
       else if (e.type === 'end') { this.updHud(); m.paused = true; setTimeout(() => this.endMatch(), 900); }
-      else if (e.type === 'save') { const g = m.gk(m.teams[e.team]); if (g) this.ren.addFx({ kind: 'text', text: '선방!', x: g.x, y: g.y, color: e.team === 0 ? '#C8F04A' : '#FF9F43' }, now); }
-      else if (e.type === 'post') this.ren.addFx({ kind: 'text', text: '골대!', x: m.ball.x, y: m.ball.y, color: '#F5C542' }, now);
-      else if (e.type === 'tackle' && e.ok) this.ren.addFx({ kind: 'burst', x: e.x, y: e.y, dur: 350, color: e.team === 0 ? '#C8F04A' : '#FF9F43' }, now);
+      else if (e.type === 'save') { const g = m.gk(m.teams[e.team]); if (g) { this.ren.addFx({ kind: 'text', text: '선방!', x: g.x, y: g.y, color: e.team === 0 ? '#C8F04A' : '#FF9F43' }, now); this.cast(`${g.name} 선방!`); } }
+      else if (e.type === 'post') { this.ren.addFx({ kind: 'text', text: '골대!', x: m.ball.x, y: m.ball.y, color: '#F5C542' }, now); this.cast('골대 맞고 나옵니다!'); }
+      else if (e.type === 'tackle' && e.ok) { this.ren.addFx({ kind: 'burst', x: e.x, y: e.y, dur: 350, color: e.team === 0 ? '#C8F04A' : '#FF9F43' }, now); if (e.name) this.cast(`${e.name}, 공 뺏었습니다`); if (e.team === 0) this.vib(25); }
+      else if (e.type === 'shot') {
+        const where = e.ot ? '원터치 슛' : e.one ? '1:1 슛' : e.d >= 10 ? '중거리 슛' : e.d < 6 ? '골문 앞 슛' : '슛';
+        const foot = e.foot === 'B' ? '' : (e.foot === 'L') !== !!e.weak ? '왼발 ' : '오른발 ';
+        this.cast(`${e.name}, ${foot}${where}!`); if (e.team === 0) this.vib(12);
+      }
+      else if (e.type === 'defl') { this.ren.addFx({ kind: 'text', text: '굴절!', x: e.x, y: e.y, color: '#F5C542', dur: 700 }, now); this.cast('수비 맞고 굴절!'); }
       else if (e.type === 'sub' && e.team === 0) this.toast(`교체: ${e.out} → ${e.in}`, 1400);
-      else if (e.type === 'chip') this.ren.addFx({ kind: 'text', text: '칩슛!', x: e.x, y: e.y, color: '#F5C542', dur: 900 }, now);
+      else if (e.type === 'chip') { this.ren.addFx({ kind: 'text', text: '칩슛!', x: e.x, y: e.y, color: '#F5C542', dur: 900 }, now); if (e.name) this.cast(`${e.name}, 키퍼 키 넘기는 칩슛!`); }
       else if (e.type === 'oneshot') this.ren.addFx({ kind: 'text', text: '1:1', x: e.x, y: e.y, color: '#F5C542', dur: 700 }, now);
       else if (e.type === 'onetouch') this.ren.addFx({ kind: 'text', text: '원터치!', x: e.x, y: e.y, color: '#C8F04A', dur: 600 }, now);
       else if (e.type === 'foul') {
@@ -648,6 +732,7 @@ const App = {
     if (mine && Math.abs(g.score[0] - g.score[1]) >= 4) dur = 1.5;
     if (m.mode === 'manager' && g.kind === 'normal') dur = Math.min(dur, 1.6);
     SFX.play(mine ? 'goal' : 'groan');
+    this.vib(mine && !g.own ? [70, 40, 70] : 160);
     const tagTxt = { equal: '동점골', comeback: '역전골', theater: '극장골', hat: '해트트릭' }[g.kind];
     const gold = g.kind === 'hat';
     let h;
@@ -679,13 +764,43 @@ const App = {
     clearTimeout(this.goalT);
     if (!this.ov.querySelector('.goal')) return;
     this.ov.innerHTML = '';
-    if (this.match && this.match.phase === 'goal') { this.match.afterGoal(); this.updHud(); }
+    const m = this.match;
+    // 골 장면 다시 보기 (최근 2.5초를 0.6배속으로, 골문 쪽 확대). 탭하면 넘기기
+    if (m && m.phase === 'goal' && m.hist && m.hist.length > 20 && this.settings.replay !== false) {
+      const fr = m.hist.slice(-75), last = fr[fr.length - 1].b;
+      this.rep = { fr, t: 0, cx: U.clamp(last.x, 18, 26), cy: U.clamp(last.y, 8.6, 13.4) };
+      this.ov.innerHTML = '<div class="rep" data-a="rep.skip"><b class="disp">REPLAY</b><span>탭하면 넘기기</span></div>';
+      this.A['rep.skip'] = () => this.endReplay();
+      return;
+    }
+    if (m && m.phase === 'goal') { m.afterGoal(); this.updHud(); }
+  },
+  // 메인 루프에서 호출: 리플레이 한 장면 그리기, 끝나면 경기 재개
+  drawReplay(dt, ts) {
+    const r = this.rep; if (!r) return;
+    r.t += dt * 30 * 0.6;
+    const i = Math.min(r.fr.length - 1, Math.floor(r.t));
+    const f = r.fr[i], m = this.match;
+    const ps = f.ps.map((q) => Object.assign(Object.create(q.ref), { x: q.x, y: q.y, face: q.face, run: q.run, state: q.state, vx: q.vx, vy: q.vy, slide: q.slide, dive: q.dive }));
+    const ball = Object.assign(Object.create(m.ball), f.b, { owner: null });
+    const rm = { ps, ball, auto: true, ctrl: null, chg: null, phase: 'replay', rs: null, previewPass: () => null };
+    const s = 22;
+    this.ren.setView(s, 422 - r.cx * s, 205 - r.cy * s);
+    this.ren.draw(rm, ts);
+    if (r.t >= r.fr.length + 12) this.endReplay();
+  },
+  endReplay() {
+    if (!this.rep) return;
+    this.rep = null; this.ov.innerHTML = '';
+    const m = this.match;
+    this.buildHud();
+    if (m && m.phase === 'goal') { m.hist = []; m.afterGoal(); this.updHud(); }
   },
 
   // ───── 전술·교체 패널 ─────
   openPanel(kind) {
     const m = this.match; if (!m || $('.panel', this.ov)) return;
-    if (this.ov.querySelector('.goal')) return;
+    if (this.ov.querySelector('.goal') || this.rep) return;
     m.paused = true; Input.reset();
     this.pk = kind; this.psel = null;
     this.drawPanel();
@@ -1004,7 +1119,7 @@ const App = {
       ${IC.trophy(84, '#F5C542')}
       <div class="disp" style="font-size:47px;line-height:1;color:var(--gold)">우승!</div>
       <div style="display:flex;align-items:center;gap:10px">${flag(tr.team, 48, 36)}<b class="disp" style="font-size:23.5px">${T.name}</b></div>
-      <div style="font-size:11px;color:var(--mut2)">${tr.mode === 'manager' ? '감독 모드' : '직접 플레이'} · ${tr.type === 'challenge' ? '도전 (난이도 ' + tr.level + '→' + Math.min(5, tr.level + 3) + ')' : '일반 · 난이도 ' + tr.level} · ${today()} · 기록 저장됨</div>
+      <div style="font-size:11px;color:var(--mut2)">${tr.mode === 'manager' ? '감독 모드' : '직접 플레이'} · ${tr.type === 'challenge' ? '도전 (난이도 ' + tr.level + '→' + Math.min(MAX_LV, tr.level + 3) + ')' : '일반 · 난이도 ' + tr.level} · ${today()} · 기록 저장됨</div>
       ${tr.last ? `<div style="font-size:11.5px">결승 ${tr.last.res.my} : ${tr.last.res.op}${tr.last.res.pk ? ` (승부차기 ${tr.last.res.pk[0]}:${tr.last.res.pk[1]})` : ''} vs ${TEAMS[tr.last.opp].name}</div>` : ''}
       <div style="display:flex;gap:8px;margin-top:6px"><button class="btn" data-a="brk">대진표 보기</button><button class="btn" data-a="rec">기록 보기</button><button class="btn pri" data-a="aw">시상식</button><button class="btn" data-a="home">메인으로</button></div>
     </div>`, { brk: () => this.bracket(), rec: () => this.records(tr.mode), aw: () => this.awards(), home: () => this.main() });

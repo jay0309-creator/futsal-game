@@ -44,9 +44,10 @@ function playerFit(info, formation, style) {
   return Math.round(U.clamp((66 + keyZ(info, key) * 9 + (info.ovr - 80) * 0.7) * posF, 20, 99));
 }
 // 자동 선발: pool(번호 배열)에서 선발 5(GK+4) + 교체 nSub. style이 있으면 그 스타일 핵심 능력치 비중↑
-function autoLineup(code, pool, formation, cond, nSub, style) {
-  const key = style && STYLES[style] ? STYLES[style].key : null;
-  const sc = (p) => (key && !p.isGK ? p.ovr + keyZ(p, key) * 4 : p.ovr) * (cond ? (0.7 + 0.3 * ((cond[p.idx] != null ? cond[p.idx] : 100) / 100)) : 1);
+// condW: 컨디션 반영 비중 (기본 0.3, 대회 '추천 명단'은 0.6 → 지친 선수는 쉬게)
+function autoLineup(code, pool, formation, cond, nSub, style, condW) {
+  const key = style && STYLES[style] ? STYLES[style].key : null, cw = condW || 0.3;
+  const sc = (p) => (key && !p.isGK ? p.ovr + keyZ(p, key) * 4 : p.ovr) * (cond ? (1 - cw + cw * ((cond[p.idx] != null ? cond[p.idx] : 100) / 100)) : 1);
   const infos = pool.map((i) => playerInfo(code, i));
   const gks = infos.filter((p) => p.isGK).sort((a, b) => sc(b) - sc(a));
   const field = infos.filter((p) => !p.isGK).sort((a, b) => sc(b) - sc(a));
@@ -119,7 +120,7 @@ const Tour = {
       rounds: [r0], round: 0, status: 'on', tac, started: Date.now(), last: null,
     };
   },
-  level(tr) { return tr.type === 'challenge' ? Math.min(5, tr.level + tr.round) : tr.level; },
+  level(tr) { return tr.type === 'challenge' ? Math.min(MAX_LV, tr.level + tr.round) : tr.level; },
   userMatch(tr) { return tr.rounds[tr.round].find((m) => m.a === tr.team || m.b === tr.team); },
   opp(tr) { const m = this.userMatch(tr); return m.a === tr.team ? m.b : m.a; },
   // 개인 기록 (득점·도움). key = 'CODE:idx'

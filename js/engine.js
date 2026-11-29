@@ -7,9 +7,10 @@ const PASS_MUL = 1.44; // 패스 공 속도 배율 (처음 대비 1.2×1.2)
 const SHOT_MUL = 1.4; // 슛 공 속도 배율
 const GK_ADJ = 0.14; // 5:5 개편: 경기당 3~4골 목표로 키퍼 보정
 const ONE_BASE = 0.32; // 1:1이면 특성 없어도 키퍼 선방 확률을 이만큼 깎음
-const AUTO_TK_DEF = 75; // 이 수비 능력치 이상이면 직접 조작 중에도 자동 태클
+const AUTO_TK_DEF = 80; // 이 수비 능력치 이상이면 직접 조작 중에도 자동 태클
 const USER_PASS_ERR = 0.7; // 직접 플레이 내 패스 방향 오차 배율
-const AI_ONE_SAVE = 0.06; // 컴퓨터(상대 팀) 1:1 슛은 키퍼 선방 확률 +6% → 득점률 약 5%p 낮게
+const SAVE_NEAR = 0.2, SAVE_MID = -0.03; // 거리별 키퍼 선방 보정 (10m 안 / 밖)
+const AI_ONE_SAVE = 0.09; // 컴퓨터(상대 팀) 1:1 슛은 키퍼 선방 확률 +9% → 득점률 약 5%p 낮게
 
 const FORMATIONS = {
   '2-2': { label: '박스', slots: [[.18, .46, .27], [.18, .46, .73], [.48, .8, .27], [.48, .8, .73]] },
@@ -32,13 +33,19 @@ const ORDERS = { attack: '전원 공격', keep: '볼 돌리기', press: '전방 
 // 세부 지시 (AI가 공 가졌을 때): 패스 거리 · 슛 빈도
 const PASS_LEN = { short: '짧게', mid: '중간', long: '길게' };
 const SHOT_FREQ = { low: '아껴서', mid: '보통', high: '많이' };
+// 난이도 7단계: 상대가 강해지는 건 주로 반응·판단(react)과 압박·태클(tackleRate, pressN/pressD)
 const LEVELS = [null,
-  { react: .55, passErr: 1.6, tackleRate: .6, speedMul: .93, shoot: .12, gk: -.18 },
-  { react: .42, passErr: 1.3, tackleRate: 1.0, speedMul: .96, shoot: .06, gk: -.09 },
-  { react: .32, passErr: 1.0, tackleRate: 1.5, speedMul: 1, shoot: 0, gk: 0 },
-  { react: .24, passErr: .85, tackleRate: 2.2, speedMul: 1.02, shoot: -.03, gk: .06 },
-  { react: .17, passErr: .7, tackleRate: 3.0, speedMul: 1.04, shoot: -.06, gk: .12 },
+  { react: .58, passErr: 1.35, tackleRate: 0.78, pressN: 0, pressD: -2, speedMul: .96, shoot: .06, gk: -.08, tk: -0.04, sprD: 5 },
+  { react: .47, passErr: 1.2, tackleRate: 1.23, pressN: 0, pressD: -1, speedMul: .98, shoot: .03, gk: -.04, tk: 0.02, sprD: 4 },
+  { react: .38, passErr: 1.08, tackleRate: 1.76, pressN: 0, pressD: 0, speedMul: .99, shoot: .01, gk: -.01, tk: 0.08, sprD: 3 },
+  { react: .31, passErr: 1.0, tackleRate: 2.34, pressN: 0, pressD: 1, speedMul: 1, shoot: 0, gk: 0, tk: 0.12, sprD: 2 },
+  { react: .25, passErr: .93, tackleRate: 3.06, pressN: 1, pressD: 2, speedMul: 1.01, shoot: -.02, gk: .02, tk: 0.16, sprD: 1.5 },
+  { react: .2, passErr: .86, tackleRate: 3.77, pressN: 1, pressD: 3, speedMul: 1.02, shoot: -.03, gk: .04, tk: 0.2, sprD: 1 },
+  { react: .16, passErr: .8, tackleRate: 4.42, pressN: 1, pressD: 4, speedMul: 1.03, shoot: -.04, gk: .06, tk: 0.24, sprD: 0.6 },
 ];
+const MAX_LV = 7;
+// 직접 플레이 때 내 팀 AI 동료 수준 (난이도와 무관하게 고정)
+const MATE_LV = { react: .32, passErr: 1.0, tackleRate: 1.5, pressN: 0, pressD: 0, speedMul: 1, shoot: 0, gk: 0, tk: 0, sprD: 3 };
 
 // 풋살 박스: 골대 기둥 중심 반지름 6m 사분원 + 직선. f = 자기 골라인에서 거리
 function inBoxF(f, y) {
@@ -71,7 +78,7 @@ class Match {
   constructor(cfg) {
     this.cfg = cfg;
     this.mode = cfg.mode;
-    this.level = cfg.level;
+    this.level = cfg.level; this.practice = !!cfg.practice;
     this.halfLen = cfg.halfLen || 120;
     this.auto = cfg.mode === 'manager';
     this.ev = [];
@@ -126,13 +133,25 @@ class Match {
     const res = autoSlots(t.formation, field.map((p) => p.info));
     field.forEach((p, k) => { const s = res.indexOf(p.info); p.slot = s >= 0 ? s : k % F.length; });
   }
+  // 골 리플레이용 기록: 30프레임/초로 최근 3초
+  record() {
+    this.recT = (this.recT || 0) + 1;
+    if (this.recT % 2) return;
+    const h = this.hist || (this.hist = []);
+    const b = this.ball;
+    h.push({
+      ps: this.ps.map((p) => ({ ref: p, x: p.x, y: p.y, face: p.face, run: p.run, state: p.state, vx: p.vx, vy: p.vy, slide: p.slide, dive: p.dive ? { t: p.dive.t, side: p.dive.side } : null })),
+      b: { x: b.x, y: b.y, z: b.z, roll: b.roll },
+    });
+    if (h.length > 90) h.shift();
+  }
   all() { return this.teams[0].players.concat(this.teams[1].players); }
   pst(p) { const t = p.t; t.pst = t.pst || {}; return t.pst[p.idx] || (t.pst[p.idx] = { g: 0, a: 0, sh: 0, ot: 0, ps: 0, pok: 0, tk: 0, tkf: 0, rec: 0, sv: 0 }); }
   other(t) { return this.teams[1 - t.i]; }
   gk(t) { return t.players.find((p) => p.isGK); }
   fx(t, x) { return t.dir > 0 ? x : PITCH.L - x; }
   wx(t, f) { return t.dir > 0 ? f : PITCH.L - f; }
-  lvOf(t) { return LEVELS[(t.i === 1 || this.auto) ? this.level : 3]; }
+  lvOf(t) { return (t.i === 1 || this.auto) ? LEVELS[U.clamp(this.level, 1, MAX_LV)] : MATE_LV; }
   clutch(t) { return this.score[t.i] < this.score[1 - t.i] || (this.half === 2 && this.clock <= 30); }
   stat(p, k) {
     let v = p.s[k];
@@ -153,6 +172,7 @@ class Match {
     if (p.stam < 50) v *= 0.9;
     if (sprinting) v *= 1.33 * (p.tr.has('스피드스타') ? 1.08 : 1);
     if (this.ball.owner === p) v *= 0.92;
+    if (this.practice && p.t.i === 1) v *= 0.7;
     if (p.tr.has('측면 돌파') && (p.y < 4 || p.y > 18)) v *= 1.06;
     if (p.isGK && p.diving) v = (5.2 + p.s.rea / 100 * 1.4) * (this.ball.shot ? SHOT_MUL : 1);
     return v;
@@ -164,7 +184,8 @@ class Match {
   step(dt) {
     if (this.paused || !(this.phase === 'play' || this.phase === 'restart')) return;
     this.time += dt;
-    if (!(this.phase === 'restart' && this.rs && this.rs.type === 'kickoff')) this.clock -= dt;
+    this.record();
+    if (!(this.phase === 'restart' && this.rs && this.rs.type === 'kickoff') && !this.practice) this.clock -= dt;
     const b = this.ball;
     if (b.owner) this.stats.poss[b.owner.t.i] += dt;
     for (const t of this.teams) {
@@ -214,6 +235,7 @@ class Match {
         let n = S.press, pd = S.pressDist;
         if (S.pressZone && this.fx(t, b.x) > S.pressZone) n = 1;
         if (t.style === '전방압박' && this.fx(t, b.x) > 28) n = 3;
+        const lvP = this.lvOf(t); n += lvP.pressN || 0; pd += lvP.pressD || 0;
         if (t.order === 'press') { n = 3; pd = 12; } else if (t.order === 'drop') { n = 1; pd = 3; }
         // 직접 플레이: 내가 조작하는 선수와 별개로 AI 동료도 압박·자동 태클 (감독 모드처럼)
         const cand = t.players.filter((p) => !p.isGK && p.state === 'ok' && !(t.i === 0 && !this.auto && p === this.ctrl))
@@ -324,7 +346,7 @@ class Match {
     if (b.owner && b.owner.t !== c.t && !b.owner.hands && !c.isGK && c.state === 'ok' && c.kcd <= 0 && this.phase === 'play') {
       const df = this.stat(c, 'def');
       if (df >= AUTO_TK_DEF && U.dist(c.x, c.y, b.x, b.y) <= this.tackleRange(c) && this.isFront(c, b.owner)) {
-        const rate = 0.8 + (df - AUTO_TK_DEF) / 15 * 1.4; // 초당 시도 (수비 75 → 0.8회, 90 → 2.2회)
+        const rate = 0.8 + (df - AUTO_TK_DEF) / 10 * 1.2; // 초당 시도 (수비 80 → 0.8회, 90 → 2.0회)
         if (Math.random() < rate * dt) this.tackle(c);
       }
     }
@@ -369,8 +391,9 @@ class Match {
       } else { this.passDir(c, aim, mode === 'long' ? 24 : 10, mode === 'long'); this.setCtrl(this.nearestMine(c)); }
     } else {
       let ty;
-      if (Math.abs(inp.my) > 0.35) ty = inp.my < 0 ? 9.95 : 12.05;
-      else { const g = this.gk(this.other(c.t)); ty = g && g.y > 11 ? 9.95 : 12.05; }
+      const ins = this.aimInset(c);
+      if (Math.abs(inp.my) > 0.35) ty = inp.my < 0 ? 9.5 + ins : 12.5 - ins;
+      else { const g = this.gk(this.other(c.t)); ty = g && g.y > 11 ? 9.5 + ins : 12.5 - ins; }
       this.shoot(c, this.autoPower(c), ty, 1);
     }
   }
@@ -540,8 +563,8 @@ class Match {
     const inBox = inBoxF(this.fx(o, b.x), b.y);
     let ang = Math.atan2(ty - b.y, gx - b.x);
     let e = 0.9 + (100 - this.stat(p, 'sho')) * 0.145;
-    e *= 1 + d / 24;
-    if (p.oneT > 0 && !p.tr.has('원터치')) e *= 1.2;
+    e *= 1 + d / 32;
+    if (p.oneT > 0) e *= p.tr.has('원터치') ? 0.85 : 0.95; // 받자마자 차는 슛은 오히려 정확하게
     e *= this.wfMul(p, ang);
     if (p.stam < 50) e *= 1.1;
     if (inBox && p.tr.has('피니셔')) e *= 0.75;
@@ -580,13 +603,13 @@ class Match {
       }
       if (!bestV) bestV = [12, 6];
       const [vh, vzc] = bestV;
-      const aiM = p.t.i === 1 ? 1.45 : 1; // 컴퓨터 칩슛은 조금 더 부정확 (1:1 득점률 약 5%p 낮게)
+      const aiM = p.t.i === 1 && this.level <= 3 ? 1.2 : 1; // 쉬운 난이도(1~3)에서 컴퓨터 칩슛은 조금 더 부정확
       const ca = ang + U.randn() * e * 0.6 * aiM * Math.PI / 180;
       const vhn = vh * (1 + U.randn() * 0.05 * aiM);
       this.kick(p, Math.cos(ca) * vhn, Math.sin(ca) * vhn, vzc * (1 + U.randn() * (0.05 + (100 - this.stat(p, 'sho')) / 100 * 0.15) * aiM), 'shot', null);
-      b.shot.one = true; b.shot.ob = ob; b.shot.chip = true; b.shot.ai = p.t.i === 1;
+      b.shot.one = true; b.shot.ob = ob; b.shot.chip = true; b.shot.ai = p.t.i === 1 && this.level <= 3;
       this.stats.shots[p.t.i]++;
-      this.ev.push({ type: 'chip', x: b.x, y: b.y });
+      this.ev.push({ type: 'chip', x: b.x, y: b.y, team: p.t.i, name: p.name });
       return;
     }
     // 골라인 도착 높이: 기본 낮게 깔리는 슛, 능력치 낮을수록 높이가 흔들려 뜨기도 함
@@ -594,7 +617,8 @@ class Match {
     const T = d / (v * 0.97);
     const vz = (h + 4.9 * T * T) / T;
     this.kick(p, Math.cos(ang) * v, Math.sin(ang) * v, vz, 'shot', null);
-    b.shot.one = one; b.shot.ob = ob; b.shot.ai = one && p.t.i === 1;
+    b.shot.d = d; b.shot.one = one; b.shot.ob = ob; b.shot.ai = one && p.t.i === 1 && this.level <= 3; b.shot.ot = p.oneT > 0;
+    this.ev.push({ type: 'shot', team: p.t.i, name: p.name, d, one, ot: p.oneT > 0, weak: p.info.foot !== 'B' && this.wfMul(p, ang) > 1, foot: p.info.foot });
     if (one && trait > 0) this.ev.push({ type: 'oneshot', x: b.x, y: b.y, trait: true });
     this.stats.shots[p.t.i]++;
     const g = this.gk(o);
@@ -641,7 +665,7 @@ class Match {
     }
     const d = U.dist(p.x, p.y, b.x, b.y);
     const ok = !c.hands && d <= this.tackleRange(p) && this.isFront(p, c);
-    const pr = 0.55 + (this.stat(p, 'def') - this.stat(c, 'drb')) / 150 - (c.tr.has('몸싸움 장사') ? 0.25 : 0) + (b.gap - 0.45) * 0.6;
+    const pr = 0.55 + this.lvOf(p.t).tk + (this.stat(p, 'def') - this.stat(c, 'drb')) / 150 - (c.tr.has('몸싸움 장사') ? 0.25 : 0) + (b.gap - 0.45) * 0.6;
     if (ok && Math.random() < U.clamp(pr, 0.08, 0.95)) {
       const ad = a + (Math.random() < .5 ? 1 : -1) * (0.5 + Math.random() * 0.8);
       const sp = 3 + Math.random() * 2.5;
@@ -650,7 +674,7 @@ class Match {
       p.state = 'frz'; p.st = 0.6;
       c.state = 'stum'; c.st = 0.45; c.kcd = 0.45; c.carryT = 0;
       this.stats.tackles[p.t.i]++; this.pst(p).tk++;
-      this.ev.push({ type: 'tackle', ok: true, team: p.t.i, x: b.x, y: b.y });
+      this.ev.push({ type: 'tackle', ok: true, team: p.t.i, x: b.x, y: b.y, name: p.name });
     } else {
       p.state = 'fall'; p.st = fallT; this.pst(p).tkf++;
       this.ev.push({ type: 'tackle', ok: false, team: p.t.i, x: p.x, y: p.y });
@@ -673,6 +697,7 @@ class Match {
   }
   aiTackle(p, dt) {
     const b = this.ball, c = b.owner;
+    if (this.practice && p.t.i === 1) return;
     if (!c || c.hands || p.kcd > 0 || p.state !== 'ok') return;
     const d = U.dist(p.x, p.y, b.x, b.y);
     const range = this.tackleRange(p);
@@ -839,7 +864,7 @@ class Match {
         const ogx = t.dir > 0 ? 0 : 44;
         const ux = ogx - b.x, uy = 11 - b.y, L = Math.hypot(ux, uy) || 1;
         tx = b.x + ux / L * 0.9; ty = b.y + uy / L * 0.9;
-        p.spr = U.dist(p.x, p.y, tx, ty) > 3 && p.gauge > 0.3;
+        p.spr = U.dist(p.x, p.y, tx, ty) > this.lvOf(t).sprD && p.gauge > 0.3; // 높은 난이도일수록 가까이서도 질주로 붙음
       } else if (!b.owner && b.target && t.interceptor === p) {
         const ogx = t.dir > 0 ? 0 : 44, r = b.target;
         const ux = ogx - r.x, uy = 11 - r.y, L = Math.hypot(ux, uy) || 1;
@@ -987,10 +1012,11 @@ class Match {
       for (const q2 of o.players) { const s = segDist(q2.x, q2.y, b.x, b.y, gx, 11); if (s.d < 1 && s.t > 0.05) cl *= 0.4; }
       return 0.95 * cl;
     }
-    if (d > 20) return 0;
+    const far = p.tr.has('중거리포');
+    if (d > (far ? 22 : 20)) return 0;
     const a1 = Math.atan2(9.5 - b.y, gx - b.x), a2 = Math.atan2(12.5 - b.y, gx - b.x);
     const open = Math.abs(U.angDiff(a1, a2));
-    let q = Math.min(1, open / 0.35) * U.clamp(1.15 - d / 17, 0, 1) * (0.6 + this.stat(p, 'sho') / 250);
+    let q = Math.min(1, open / 0.35) * U.clamp(1.15 - d / (far ? 24 : 17), 0, 1) * (0.6 + this.stat(p, 'sho') / 250);
     for (const q2 of o.players) {
       if (q2.isGK) continue;
       const s = segDist(q2.x, q2.y, b.x, b.y, gx, 11);
@@ -1001,11 +1027,14 @@ class Match {
     if (inBox && p.tr.has('피니셔')) q *= 1.1;
     return q;
   }
+  // 자동 조준 여유: 슛 능력치 높을수록 구석(기둥 안쪽 0.4m), 낮으면 안쪽(0.95m)
+  aimInset(p) { return U.clamp(0.95 - (this.stat(p, 'sho') - 60) / 35 * 0.55, 0.4, 0.95); }
   aiShotAim(p) {
     const o = this.other(p.t), g = this.gk(o);
-    const lvl = p.t.i === 1 || this.auto ? this.level : 3;
-    let ty = g && g.y > 11 ? 9.5 + 0.45 + Math.random() * 0.5 : 12.5 - 0.45 - Math.random() * 0.5;
-    ty = U.lerp(ty, 11, (5 - lvl) * 0.08);
+    const lvl = p.t.i === 1 || this.auto ? this.level : 4;
+    const ins = this.aimInset(p);
+    let ty = g && g.y > 11 ? 9.5 + ins + Math.random() * 0.4 : 12.5 - ins - Math.random() * 0.4;
+    ty = U.lerp(ty, 11, Math.max(0, 4 - lvl) * 0.07);
     return ty;
   }
   decideCarrier(p) {
@@ -1296,16 +1325,23 @@ class Match {
       let pr;
       if (!isShot && sp < 20) pr = 0.97;
       else pr = 0.95 - gap / reach * 0.55 - Math.max(0, sp / (isShot ? SHOT_MUL : 1) - 15) / 28 - (b.z > 1.5 ? 0.1 : 0) + lv.gk + GK_ADJ + (g.s.gpos - 72) / 250 - (b.shot && b.shot.ob ? b.shot.ob : 0);
+      if (isShot && b.shot) {
+        const sd = b.shot.d || 0;
+        if (!b.shot.one) pr += sd < 10 ? -SAVE_NEAR : SAVE_MID; // 1:1 아닌 슛: 가까우면 덜 막고, 멀면 조금 더 들어가게
+        if (b.shot.ot) pr -= 0.06; // 원터치 슛은 키퍼가 자세 잡기 어려움
+        if (b.shot.defl) pr -= 0.25; // 굴절된 공
+      }
       if (aiOne) pr = U.clamp(pr, 0, 1) + AI_ONE_SAVE; // 특성이 많아 선방 확률이 0인 선수도 똑같이 낮아지게
       if (Math.random() < pr) {
         if (counted) { this.stats.onT[1 - t.i]++; b.wasShot = false; if (b.shotBy) this.pst(b.shotBy).ot++; this.pst(g).sv++; }
         if (isShot) this.ev.push({ type: 'save', team: t.i });
         b.x = px;
-        if (!isShot || sp / SHOT_MUL < 17 || Math.random() < 0.3) {
+        if (!isShot || sp / SHOT_MUL < 12 || Math.random() < 0.15) {
           b.shot = null; b.target = null;
           this.gainBall(g);
         } else {
-          b.vx = -b.vx * 0.3; b.vy = (Math.sign(b.y - g.y) || (Math.random() < .5 ? 1 : -1)) * (2 + Math.random() * 4) + U.randn();
+          // 앞으로 흘리는 리바운드 (페널티 지역 안쪽에 떨어지게)
+          b.vx = -b.vx * (0.22 + Math.random() * 0.12); b.vy = (Math.sign(b.y - g.y) || (Math.random() < .5 ? 1 : -1)) * (1 + Math.random() * 3) + U.randn() * 0.8;
           b.vz = 1 + Math.random() * 2.5; b.z = Math.max(b.z, 0.2);
           b.last = g; b.shot = null; b.target = null; b.passer = null; g.kcd = 0.5;
           this.sfx('kick', 10);
@@ -1322,7 +1358,14 @@ class Match {
       if (q.isGK || q.state !== 'ok' || b.tested.has(q)) continue;
       if (U.dist(q.x, q.y, b.x, b.y) < 0.5) {
         b.tested.add(q);
-        if (Math.random() < 0.5) this.deflect(q, 0.45);
+        if (Math.random() < 0.5) {
+          if (Math.random() < 0.3) { // 굴절: 방향이 살짝 꺾여 그대로 골문 쪽으로, 키퍼는 반대로 움직이다 늦음
+            const a = Math.atan2(b.vy, b.vx) + (Math.random() - 0.5) * 0.35, sp = Math.hypot(b.vx, b.vy) * 0.8;
+            b.vx = Math.cos(a) * sp; b.vy = Math.sin(a) * sp; b.shot.defl = true; b.last = q;
+            const g = this.gk(q.t); if (g) g.react = 0.25;
+            this.ev.push({ type: 'defl', x: b.x, y: b.y });
+          } else this.deflect(q, 0.45);
+        }
       }
     }
   }
