@@ -25,6 +25,11 @@ function gkColor(gk, a, b) {
   return opts.find((c) => U.colorDist(c, a) > 120 && U.colorDist(c, b) > 120) || gk;
 }
 
+// 감독 모드 세부 지시 (패스 거리 · 슛 빈도) 버튼 묶음. act = data-a 이름
+function planSeg(act, passLen, shotFreq) {
+  const seg = (k, map, cur) => `<div class="seg pseg">${Object.keys(map).map((v) => `<button data-a="${act}" data-k="${k}" data-v="${v}" class="${cur === v ? 'on' : ''}">${map[v]}</button>`).join('')}</div>`;
+  return `<div class="plan"><span>패스</span>${seg('passLen', PASS_LEN, passLen)}</div><div class="plan"><span>슛</span>${seg('shotFreq', SHOT_FREQ, shotFreq)}</div>`;
+}
 const App = {
   st: { mode: 'play', type: 'friendly', level: 3, tourType: 'normal' }, A: {}, match: null, sh: null, scene: 'menu', speed: 1, rk: 1,
   init() {
@@ -134,7 +139,7 @@ const App = {
       const lu = autoLineup('KOR', TEAMS.KOR.players.map((_, i) => i), '2-2', null, N_SUB_FRIENDLY, '전방압박');
       last = { team: 'KOR', opp, level: 3, starters: lu.starters, subs: lu.subs, formation: '2-2', style: '전방압박' };
     }
-    this.startMatch({ mode: st.mode, level: last.level, team: last.team, opp: last.opp, starters: last.starters, subs: last.subs, formation: last.formation, style: last.style });
+    this.startMatch({ mode: st.mode, level: last.level, team: last.team, opp: last.opp, starters: last.starters, subs: last.subs, formation: last.formation, style: last.style, slotted: !!last.slotted, passLen: last.passLen, shotFreq: last.shotFreq });
   },
 
   // ───── 국가 선택 ─────
@@ -145,7 +150,7 @@ const App = {
     const ranks = TEAM_ORDER.slice().sort((a, b) => TEAMS[b].ovr - TEAMS[a].ovr);
     const draw = () => {
       const sel = kind === 'my' ? st.team : st.opp;
-      const steps = tourFlow ? ['국가', '전술', '엔트리', '대진'] : ['국가', '상대', '전술', '선수'];
+      const steps = tourFlow ? ['국가', '엔트리', '대진'] : ['국가', '상대', '전술', '선수'];
       const cur = kind === 'my' ? 0 : 1;
       let side = '';
       if (sel) {
@@ -160,7 +165,7 @@ const App = {
       let extra = '';
       if (kind === 'opp') extra = lvBlock;
       if (kind === 'my' && tourFlow) extra = lvBlock + ttBlock;
-      const nextLbl = kind === 'opp' || tourFlow ? '전술 고르기' : '상대 고르기';
+      const nextLbl = kind === 'opp' ? '전술 고르기' : tourFlow ? '엔트리 고르기' : '상대 고르기';
       this.set(`<div class="scr">
         <div class="hdr"><button class="back" data-a="back" aria-label="뒤로">${IC.back}</button><h2>${kind === 'my' ? '국가 선택' : '상대 선택'}</h2>
           ${kind === 'opp' ? '<button class="btn sm" data-a="rnd" style="margin-left:8px">무작위</button>' : ''}
@@ -176,8 +181,8 @@ const App = {
         tt: (d) => { st.tourType = d.v; this.saveMenu(); draw(); },
         next: () => {
           this.saveMenu();
-          st.sel = null; st.tacSet = false;
-          if (kind === 'my') { if (tourFlow) this.tactic('entry'); else this.nation('opp'); }
+          st.sel = null; st.tacSet = false; st.planSet = false;
+          if (kind === 'my') { if (tourFlow) this.squad('entry'); else this.nation('opp'); }
           else this.tactic('friendly');
         },
       });
@@ -192,25 +197,69 @@ const App = {
     const pool = kind === 'tmatch' ? tr.entry.slice() : TEAMS[code].players.map((_, i) => i);
     const infos = pool.map((i) => playerInfo(code, i));
     const cond = kind === 'tmatch' ? tr.cond : null;
+    if (!FORMATIONS[st.formation]) st.formation = '2-2';
+    if (!STYLES[st.style]) st.style = '점유형';
     const nSub = kind === 'tmatch' ? pool.length - 1 - N_FIELD : Math.min(N_SUB_FRIENDLY, pool.length - 1 - N_FIELD);
     const key = kind + code + (kind === 'tmatch' ? tr.round + ':' + tr.started : '');
     const autoPick = () => {
       st.sel = {};
-      if (kind === 'entry') autoEntry(code, st.style).forEach((i) => { st.sel[i] = 1; });
+      if (kind === 'entry') autoEntry(code, null).forEach((i) => { st.sel[i] = 1; });
       else { const lu = autoLineup(code, pool, st.formation, cond, nSub, st.style); lu.starters.forEach((i) => { st.sel[i] = 1; }); lu.subs.forEach((i) => { st.sel[i] = 2; }); }
     };
+    let pref = null; // 저장된 자리 순서 (같은 포메이션일 때만)
     if (!st.sel || st.selKey !== key) {
-      st.filter = 'ALL'; st.sort = 'ovr';
+      st.filter = 'ALL'; st.sort = 'ovr'; st.slots = null; st.pick = null;
       let lu = null;
-      if (kind === 'friendly') { const last = this.getLast(); if (last && last.team === code) lu = { starters: last.starters, subs: last.subs }; }
+      if (kind === 'friendly') { const last = this.getLast(); if (last && last.team === code) lu = last; }
       if (kind === 'tmatch' && tr.lineup && tr.lineup.starters.length === 1 + N_FIELD && tr.lineup.starters.concat(tr.lineup.subs).length === pool.length && tr.lineup.starters.concat(tr.lineup.subs).every((i) => pool.includes(i))) lu = tr.lineup;
-      if (lu) { st.sel = {}; lu.starters.forEach((i) => { st.sel[i] = 1; }); lu.subs.forEach((i) => { st.sel[i] = 2; }); } else autoPick();
+      if (lu) {
+        st.sel = {}; lu.starters.forEach((i) => { st.sel[i] = 1; }); lu.subs.forEach((i) => { st.sel[i] = 2; });
+        if (lu.slotted && lu.formation === st.formation) pref = lu.starters.filter((i) => !playerInfo(code, i).isGK);
+      } else autoPick();
       st.selKey = key;
     }
     const sel = st.sel;
+    // ── 포메이션 자리 배치 (st.slots[k] = 자리 k의 선수 번호) ──
+    const syncSlots = () => {
+      if (kind === 'entry') return;
+      const F = infos.filter((p) => sel[p.idx] === 1 && !p.isGK).map((p) => p.idx);
+      st.slots = (st.slots || []).slice(0, N_FIELD).map((i) => (F.includes(i) ? i : null));
+      while (st.slots.length < N_FIELD) st.slots.push(null);
+      const missing = F.filter((i) => !st.slots.includes(i));
+      if (!missing.length) return;
+      if (st.slots.every((v) => v == null)) { autoSlots(st.formation, missing.map((i) => playerInfo(code, i))).forEach((p, k) => { st.slots[k] = p ? p.idx : null; }); return; }
+      for (const i of missing) {
+        const free = st.slots.map((v, k) => (v == null ? k : -1)).filter((k) => k >= 0);
+        if (!free.length) break;
+        const pos = playerInfo(code, i).pos, k = free.find((k2) => slotRole(st.formation, k2) === pos);
+        st.slots[k != null ? k : free[0]] = i;
+      }
+    };
+    if (kind !== 'entry' && (st.slotForm !== st.formation || !st.slots || pref)) {
+      st.slots = pref ? pref.slice(0, N_FIELD) : null; st.slotForm = st.formation; st.pick = null;
+    }
+    syncSlots();
+    // 자리 k(또는 'gk')에 선수 i를 넣음. 원래 있던 선수는 교체로(친선은 자리 없으면 제외)
+    const place = (i) => {
+      const p = infos.find((x) => x.idx === i), k = st.pick; st.pick = null;
+      const bench = (o, was) => { if (kind === 'tmatch' || was === 2 || cnt(2) < nSub) sel[o] = 2; else delete sel[o]; };
+      if (k === 'gk') {
+        if (!p.isGK) { this.toast('골키퍼 자리엔 골키퍼만 들어가요'); return; }
+        const cur = infos.find((x) => x.isGK && sel[x.idx] === 1);
+        if (cur && cur.idx === i) return;
+        const was = sel[i] || 0; sel[i] = 1;
+        if (cur) bench(cur.idx, was);
+        return;
+      }
+      if (p.isGK) { this.toast('필드 자리엔 필드 선수만 들어가요'); return; }
+      const o = st.slots[k], j = st.slots.indexOf(i);
+      if (j >= 0) { st.slots[j] = o; st.slots[k] = i; return; }
+      const was = sel[i] || 0; sel[i] = 1; st.slots[k] = i;
+      if (o != null) bench(o, was);
+    };
     const cnt = (v) => infos.filter((p) => sel[p.idx] === v).length;
     const cntF = (v, gk) => infos.filter((p) => sel[p.idx] === v && p.isGK === gk).length;
-    const valid = () => (kind === 'entry' ? cnt(1) === N_ENTRY && cntF(1, true) >= 1 : cntF(1, true) === 1 && cntF(1, false) === N_FIELD && cnt(2) === nSub);
+    const valid = () => (kind === 'entry' ? cnt(1) === N_ENTRY && cntF(1, true) >= 1 : cntF(1, true) === 1 && cntF(1, false) === N_FIELD && cnt(2) === nSub && st.slots.every((v) => v != null));
     const tog = (i) => {
       const p = infos.find((x) => x.idx === i);
       if (kind === 'entry') {
@@ -234,27 +283,34 @@ const App = {
     const draw = () => {
       let list = infos.slice();
       if (st.filter !== 'ALL') list = list.filter((p) => p.pos === st.filter);
+      const showFit = kind !== 'entry'; // 대회 엔트리는 전술을 아직 안 골라서 적합도 대신 능력치만
+      const keyStat = STYLES[st.style].key;
       const pf = (p) => playerFit(p, st.formation, st.style);
+      if (!showFit && st.sort === 'fit') st.sort = 'ovr';
       list.sort((a, b) => (st.sort === 'pos' ? POS_RANK[a.pos] - POS_RANK[b.pos] : 0) || (st.sort === 'fit' ? (pf(b) || 0) - (pf(a) || 0) : 0) || b.ovr - a.ovr);
       const posCnt = (p) => infos.filter((x) => x.pos === p).length;
       const stLbl = (v) => (kind === 'entry' ? (v ? '선택' : '') : v === 1 ? '선발' : v === 2 ? '교체' : '');
       const rows = list.map((p) => {
         const v = sel[p.idx] || 0;
         const cls = v === 1 ? 's1' : v === 2 ? 's2' : '';
-        const c = cond ? cond[p.idx] : null, f = pf(p);
-        return `<div class="prow ${cls}" data-a="tog" data-i="${p.idx}">
-          <span class="chip st ${cls}">${stLbl(v)}</span>${posChip(p.pos)}<span class="nm">${U.esc(p.name)}</span>
-          <span class="ft">${footLabel(p)}</span><span class="tr">${p.traits.length > 1 ? '<span class="chip" style="color:#F5C542">특성2</span>' : ''}</span>
+        const c = cond ? cond[p.idx] : null, f = showFit ? pf(p) : null;
+        const keys = p.isGK ? ['rea', 'gpos', 'kick'] : ['spd', 'drb', 'pas', 'sho', 'def', 'sta'];
+        const stats = keys.map((k) => { const x = p.stats[k]; return `<span class="${showFit && k === keyStat ? 'key' : ''}"><i>${STAT_NAMES[k]}</i><b style="color:${x >= 85 ? '#C8F04A' : x >= 72 ? '#E6EDE9' : 'var(--mut)'}">${x}</b></span>`; }).join('');
+        return `<div class="prow two ${cls}" data-a="tog" data-i="${p.idx}">
+          <span class="chip st ${cls}">${stLbl(v)}</span>${posChip(p.pos)}
+          <div class="pm"><div class="l1"><span class="nm">${U.esc(p.name)}</span><span class="ft">${footLabel(p)}</span>${p.traits.map((t) => `<span class="trn">${U.esc(t)}</span>`).join('')}</div><div class="l2">${stats}</div></div>
           ${c != null ? `<span class="cd" style="color:${condColor(c)}">${c}%</span>` : ''}
-          <span class="fi" style="color:${f == null ? 'var(--mut)' : f >= 80 ? '#C8F04A' : f >= 68 ? '#9BD06A' : 'var(--mut2)'}">${f == null ? '-' : f}</span>
+          ${showFit ? `<span class="fi" style="color:${f == null ? 'var(--mut)' : f >= 80 ? '#C8F04A' : f >= 68 ? '#9BD06A' : 'var(--mut2)'}">${f == null ? '-' : f}</span>` : ''}
           <span class="ov">${p.ovr}</span><button class="ib" data-a="info" data-i="${p.idx}" aria-label="상세">i</button></div>`;
       }).join('');
       const mini = (arr) => arr.map((p) => `<div>${posChip(p.pos)}<b>${U.esc(p.name)}</b>${cond ? `<span style="font-size:10px;color:${condColor(cond[p.idx])}">${cond[p.idx]}%</span>` : ''}<span style="font-weight:900">${p.ovr}</span></div>`).join('');
       const miniS = (arr) => arr.map((p) => `<div>${posChip(p.pos)}<b>${U.esc(p.name)}</b><span style="font-weight:900;color:${cond ? condColor(cond[p.idx]) : 'inherit'}">${p.ovr}</span></div>`).join('');
       const S = infos.filter((p) => sel[p.idx] === 1).sort((a, b) => POS_RANK[a.pos] - POS_RANK[b.pos] || b.ovr - a.ovr);
       const B = infos.filter((p) => sel[p.idx] === 2).sort((a, b) => POS_RANK[a.pos] - POS_RANK[b.pos] || b.ovr - a.ovr);
-      const fitIds = kind === 'entry' ? autoLineup(code, S.map((p) => p.idx), st.formation, null, 0, st.style).starters : S.map((p) => p.idx);
-      const fit = S.length ? teamFit(code, fitIds, st.formation, st.style) : 0;
+      const gkS = S.find((p) => p.isGK);
+      const slotted = kind !== 'entry' && st.slots.every((v) => v != null) && !!gkS;
+      const fitIds = kind === 'entry' ? autoLineup(code, S.map((p) => p.idx), st.formation, null, 0, st.style).starters : slotted ? [gkS.idx].concat(st.slots) : S.map((p) => p.idx);
+      const fit = S.length ? teamFit(code, fitIds, st.formation, st.style, slotted) : 0;
       const tacLine = `<div style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:9px;background:var(--card2)">
           <div style="flex:1;min-width:0"><div style="font-size:10.5px;color:var(--mut)">${st.formation} ${FORMATIONS[st.formation].label} · ${st.style}</div><div style="font-size:11px;color:var(--mut2)">${kind === 'entry' ? '엔트리 최적 5명' : '선발 5명'} 전술 적합도</div></div>
           <b class="disp" style="font-size:24px;color:var(--acc);line-height:1">${fit}%</b></div>`;
@@ -262,43 +318,63 @@ const App = {
       if (kind === 'entry') {
         const comp = ['GK', 'DF', 'MF', 'FW'].map((ps) => ps + ' ' + S.filter((p) => p.pos === ps).length).join(' · ');
         const half = Math.ceil(S.length / 2);
-        side = `${tacLine}<div style="display:flex;align-items:baseline;gap:6px"><span class="lbl">엔트리</span><b class="disp" style="font-size:20px;color:${S.length === N_ENTRY ? 'var(--acc)' : 'var(--tx)'}">${S.length}</b><span style="color:var(--mut)">/${N_ENTRY}</span><span style="margin-left:auto;font-size:10.5px;color:var(--mut2)">${comp}</span></div>
+        side = `<div style="display:flex;align-items:baseline;gap:6px"><span class="lbl">엔트리</span><b class="disp" style="font-size:20px;color:${S.length === N_ENTRY ? 'var(--acc)' : 'var(--tx)'}">${S.length}</b><span style="color:var(--mut)">/${N_ENTRY}</span><span style="margin-left:auto;font-size:10.5px;color:var(--mut2)">${comp}</span></div>
           <div style="display:flex;gap:8px"><div class="mlist" style="flex:1;min-width:0">${mini(S.slice(0, half))}</div><div class="mlist" style="flex:1;min-width:0">${mini(S.slice(half))}</div></div>
-          <div style="font-size:10.5px;color:var(--mut);line-height:1.45">경기마다 ${N_ENTRY}명 전원 출전 가능 (선발 5 + 교체 5) · 못 뛴 선수는 컨디션 +15</div>`;
+          <div style="font-size:10.5px;color:var(--mut);line-height:1.45">경기마다 ${N_ENTRY}명 전원 출전 가능 (선발 5 + 교체 5) · 못 뛴 선수는 컨디션 +15<br>전술은 경기마다 시작 전에 골라요</div>`;
       } else {
-        side = `${tacLine}<div style="display:flex;gap:12px;font-size:12px"><span>선발 <b style="color:var(--acc)">${S.length}</b>/${1 + N_FIELD} <span style="color:var(--mut);font-size:10.5px">GK 1 + 필드 ${N_FIELD}</span></span><span>교체 <b style="color:#7FD3FF">${B.length}</b>/${nSub}</span></div>
-          ${kind === 'tmatch' ? `<div style="display:flex;gap:8px"><div class="mlist" style="flex:1;min-width:0">${miniS(S)}</div><div class="mlist" style="flex:1;min-width:0;border-left:1px solid var(--line);padding-left:6px">${miniS(B)}</div></div>` : `<div class="mlist">${mini(S)}</div>
-          <div class="mlist" style="border-top:1px solid var(--line);padding-top:4px">${mini(B)}</div>`}
-          ${kind === 'tmatch' ? '<div style="font-size:10.5px;color:var(--mut)">왼쪽 선발 · 오른쪽 교체 · 숫자 색 = 컨디션 · 못 뛴 선수는 다음 경기 컨디션 +15</div>' : '<div style="font-size:10.5px;color:var(--mut)">친선전은 피로 누적 없음</div>'}`;
+        // 미니 경기장: 포메이션 자리마다 선수 배치 (공격 방향 →)
+        const FS = FORMATIONS[st.formation].slots;
+        const chips = FS.map((f, k) => {
+          const i = st.slots[k], p = i != null ? playerInfo(code, i) : null, role = slotRole(st.formation, k);
+          const xf = (f[0] + f[1]) / 2, x = U.clamp(36 + (xf - 0.28) / 0.4 * 176, 36, 208), y = 10 + f[2] * 80;
+          const cls = ['pchip', st.pick === k ? 'on' : '', !p ? 'empty' : p.pos !== role ? 'mis' : ''].join(' ');
+          return `<button class="${cls}" data-a="slot" data-k="${k}" style="left:${x.toFixed(0)}px;top:${y.toFixed(0)}%"><i>${role}</i>${p ? U.esc(p.name) : '비어 있음'}</button>`;
+        }).join('');
+        const gkCls = ['pchip', 'gk', st.pick === 'gk' ? 'on' : ''].join(' ');
+        side = `${tacLine}<div style="display:flex;gap:12px;font-size:12px"><span>선발 <b style="color:var(--acc)">${S.length}</b>/${1 + N_FIELD}</span><span>교체 <b style="color:#7FD3FF">${B.length}</b>/${nSub}</span><span style="margin-left:auto;font-size:10.5px;color:var(--mut)">공격 방향 →</span></div>
+          <div class="mpitch">${chips}</div>
+          <div style="display:flex;align-items:center;gap:6px"><button class="${gkCls}" data-a="slot" data-k="gk"><i>GK</i>${gkS ? U.esc(gkS.name) : '비어 있음'}</button>
+            <span style="font-size:10px;color:var(--mut);line-height:1.3">${st.pick != null ? '<b style="color:var(--acc)">넣을 선수를 목록에서 탭</b>' : '자리 탭 → 선수 탭 · 자리끼리 = 맞바꿈<br>주황 테두리 = 포지션 다름'}</span></div>
+          <div style="font-size:10.5px;color:var(--mut2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">교체: ${B.map((p) => U.esc(p.name)).join(' · ') || '-'}</div>
+          <div style="font-size:10px;color:var(--mut)">${kind === 'tmatch' ? '못 뛴 선수는 다음 경기 컨디션 +15' : '친선전은 피로 누적 없음'}</div>`;
       }
       const title = kind === 'entry' ? '대회 엔트리' : kind === 'tmatch' ? `${ROUND_NAMES[tr.round]} 출전 명단` : '선수 선택';
       const subT = kind === 'entry' ? `월드컵 26명 중 ${N_ENTRY}명` : kind === 'tmatch' ? `엔트리 ${N_ENTRY}명 · 선발 5 + 교체 ${nSub}` : `26명 중 ${1 + N_FIELD + nSub}명 (선발 5 + 교체 ${nSub})`;
-      const steps = kind === 'entry' ? ['국가', '전술', '엔트리', '대진'] : kind === 'friendly' ? ['국가', '상대', '전술', '선수'] : null;
+      const steps = kind === 'entry' ? ['국가', '엔트리', '대진'] : kind === 'friendly' ? ['국가', '상대', '전술', '선수'] : null;
       const nextLbl = kind === 'entry' ? '대회 시작 →' : '경기 시작';
       this.set(`<div class="scr">
         <div class="hdr"><button class="back" data-a="back" aria-label="뒤로">${IC.back}</button><h2>${title}</h2><span style="font-size:12px;color:var(--mut)">${subT}</span>
-        ${steps ? `<div class="steps">${steps.map((s, i) => `<span class="${i === (kind === 'entry' ? 2 : 3) ? 'on' : ''}">${i + 1} ${s}</span>`).join('')}</div>` : ''}</div>
+        ${steps ? `<div class="steps">${steps.map((s, i) => `<span class="${i === (kind === 'entry' ? 1 : 3) ? 'on' : ''}">${i + 1} ${s}</span>`).join('')}</div>` : ''}</div>
         <div style="flex:1;display:flex;gap:12px;min-height:0">
           <div style="flex:1;display:flex;flex-direction:column;gap:6px;min-width:0">
             <div class="tabs">${['ALL', 'GK', 'DF', 'MF', 'FW'].map((f) => `<button data-a="flt" data-v="${f}" class="${st.filter === f ? 'on' : ''}">${f === 'ALL' ? '전체' : f} ${f === 'ALL' ? infos.length : posCnt(f)}</button>`).join('')}
               <button data-a="srt" style="margin-left:auto">${st.sort === 'pos' ? '포지션순' : st.sort === 'fit' ? '적합도순' : '종합순'} ⇅</button></div>
             <div class="scroll" style="flex:1;min-height:0;display:flex;flex-direction:column;gap:1px;padding-right:4px">${rows}</div>
-            <div style="font-size:10px;color:var(--mut)">탭: ${kind === 'entry' ? '선택 ↔ 해제' : kind === 'tmatch' ? '선발 ↔ 교체' : '선발 → 교체 → 해제'} · 초록 숫자 = 전술 적합도 · 오른쪽 = 종합 · i: 상세</div>
+            <div style="font-size:10px;color:var(--mut)">탭: ${kind === 'entry' ? '선택 ↔ 해제' : kind === 'tmatch' ? '선발 ↔ 교체' : '선발 → 교체 → 해제'}${showFit ? ` · 테두리 능력치 = ${st.style} 핵심 · 초록 숫자 = 전술 적합도` : ''} · 오른쪽 = 종합 · i: 상세</div>
           </div>
           <div class="card side" style="width:268px;gap:6px;padding:10px 12px">${side}
             <div style="display:flex;gap:6px;margin-top:auto"><button class="btn sm" data-a="auto" style="flex:1">자동 선발</button><button class="btn pri sm" data-a="next" style="flex:1.4" ${valid() ? '' : 'disabled'}>${nextLbl}</button></div>
           </div>
         </div></div>`, {
-        back: () => this.tactic(kind),
-        tog: (d) => { const sc = $('.scroll', this.ui).scrollTop; tog(+d.i); draw(); $('.scroll', this.ui).scrollTop = sc; },
+        back: () => (kind === 'entry' ? this.nation('my') : this.tactic(kind)),
+        tog: (d) => { const sc = $('.scroll', this.ui).scrollTop; if (st.pick != null && kind !== 'entry') place(+d.i); else tog(+d.i); syncSlots(); draw(); $('.scroll', this.ui).scrollTop = sc; },
+        slot: (d) => {
+          const k = d.k === 'gk' ? 'gk' : +d.k;
+          if (st.pick === k) st.pick = null;
+          else if (st.pick != null && st.pick !== 'gk' && k !== 'gk') { const a = st.slots[st.pick]; st.slots[st.pick] = st.slots[k]; st.slots[k] = a; st.pick = null; }
+          else st.pick = k;
+          draw();
+        },
         info: (d) => this.pinfo(code, +d.i, cond),
         flt: (d) => { st.filter = d.v; draw(); },
-        srt: () => { st.sort = st.sort === 'ovr' ? 'fit' : st.sort === 'fit' ? 'pos' : 'ovr'; draw(); },
-        auto: () => { autoPick(); st.selKey = key; draw(); },
+        srt: () => { st.sort = st.sort === 'ovr' ? (kind === 'entry' ? 'pos' : 'fit') : st.sort === 'fit' ? 'pos' : 'ovr'; draw(); },
+        auto: () => { autoPick(); st.selKey = key; st.slots = null; st.pick = null; syncSlots(); draw(); },
         next: () => {
           if (!valid()) return;
-          const tactic = { formation: st.formation, style: st.style };
+          const tactic = { formation: st.formation, style: st.style, passLen: st.passLen, shotFreq: st.shotFreq };
           if (kind === 'entry') {
+            const ts = TEAM_STYLE[code] || '점유형';
+            Object.assign(tactic, { style: ts, formation: STYLE_FORM[ts][0], passLen: 'mid', shotFreq: 'mid' });
             const entry = infos.filter((p) => sel[p.idx] === 1).map((p) => p.idx);
             this.tour = Tour.create({ mode: st.mode, type: st.tourType, level: st.level, team: code, entry, tactic });
             U.store.set('tour_' + st.mode, this.tour);
@@ -307,15 +383,16 @@ const App = {
             return;
           }
           this.tryFull();
-          const starters = S.map((p) => p.idx).sort((a, b) => playerInfo(code, b).isGK - playerInfo(code, a).isGK), subs = B.map((p) => p.idx);
+          // 선발 = [골키퍼, 자리0, 자리1, 자리2, 자리3] 순서 그대로 경기에 반영
+          const starters = [gkS.idx].concat(st.slots), subs = B.map((p) => p.idx);
           if (kind === 'tmatch') {
             const opp = Tour.opp(tr), lvl = Tour.level(tr);
-            tr.lineup = { starters, subs }; tr.tactic = tactic;
+            tr.lineup = { starters, subs, formation: st.formation, slotted: true }; tr.tactic = tactic;
             U.store.set('tour_' + tr.mode, tr);
-            this.startMatch({ mode: tr.mode, level: lvl, team: tr.team, opp, starters, subs, formation: st.formation, style: st.style, cond: tr.cond, tour: true, oppTac: tr.tac[opp] });
+            this.startMatch(Object.assign({ mode: tr.mode, level: lvl, team: tr.team, opp, starters, subs, cond: tr.cond, tour: true, oppTac: tr.tac[opp], slotted: true }, tactic));
           } else {
-            U.store.set('last', { team: code, opp: st.opp, level: st.level, starters, subs, formation: st.formation, style: st.style });
-            this.startMatch({ mode: st.mode, level: st.level, team: code, opp: st.opp, starters, subs, formation: st.formation, style: st.style });
+            U.store.set('last', Object.assign({ team: code, opp: st.opp, level: st.level, starters, subs, slotted: true }, tactic));
+            this.startMatch(Object.assign({ mode: st.mode, level: st.level, team: code, opp: st.opp, starters, subs, slotted: true }, tactic));
           }
         },
       });
@@ -352,6 +429,11 @@ const App = {
     const opp = kind === 'tmatch' ? Tour.opp(tr) : kind === 'friendly' ? st.opp : null;
     const lvl = kind === 'tmatch' ? Tour.level(tr) : st.level;
     const steps = kind === 'entry' ? ['국가', '전술', '엔트리', '대진'] : kind === 'friendly' ? ['국가', '상대', '전술', '선수'] : null;
+    const mgrMode = kind === 'tmatch' ? tr.mode === 'manager' : st.mode === 'manager';
+    if (kind === 'tmatch' && st.tacKey2 !== tr.started) { st.passLen = tr.tactic.passLen; st.shotFreq = tr.tactic.shotFreq; st.tacKey2 = tr.started; }
+    else if (kind === 'friendly' && !st.planSet) { const last = this.getLast(); if (last && last.team === code) { st.passLen = last.passLen; st.shotFreq = last.shotFreq; } st.planSet = true; }
+    if (!PASS_LEN[st.passLen]) st.passLen = 'mid';
+    if (!SHOT_FREQ[st.shotFreq]) st.shotFreq = 'mid';
     const draw = () => {
       const fit = fitOf(st.formation, st.style);
       const S = STYLES[st.style], need = formCounts(st.formation);
@@ -375,13 +457,14 @@ const App = {
             <div class="disp fit">${fit}%</div>
             <div style="font-size:11px;color:var(--mut2);line-height:1.5">${STYLE_KEY_TXT[S.key]} 좋은 선수가 많을수록 유리<br>${st.formation}: DF ${need.DF}${need.MF ? ' · MF ' + need.MF : ''} · FW ${need.FW} <span style="color:var(--mut)">(빈자리는 MF가 메움)</span>${best[0] !== st.style ? `<br>이 포메이션엔 <b style="color:var(--acc)">${best[0]}</b> ${best[1]}%가 가장 잘 맞음` : ''}</div>
             ${vs}
-            <div style="font-size:10.5px;color:var(--mut)">경기 중에도 일시정지 메뉴에서 바꿀 수 있어요${st.mode === 'manager' || (tr && tr.mode === 'manager' && kind === 'tmatch') ? '' : '<br>파워플레이(골키퍼 공격 가담)는 경기 중 PP 버튼'}</div>
+            ${mgrMode ? `<div class="lbl">세부 지시</div>${planSeg('plan', st.passLen, st.shotFreq)}` : '<div style="font-size:10.5px;color:var(--mut)">경기 중에도 일시정지 메뉴에서 바꿀 수 있어요</div>'}
             <button class="btn pri" data-a="next" style="margin-top:auto;height:44px">${nextLbl} →</button>
           </div>
         </div></div>`, {
         back: () => (kind === 'tmatch' ? this.bracket() : kind === 'entry' ? this.nation('my') : this.nation('opp')),
         form: (d) => { st.formation = d.v; draw(); },
         sty: (d) => { st.style = d.v; draw(); },
+        plan: (d) => { st[d.k] = d.v; draw(); },
         next: () => this.squad(kind),
       });
     };
@@ -407,7 +490,7 @@ const App = {
     this.ui.style.display = 'none';
     this.match = new Match({
       mode: c.mode, level: c.level, teams: [
-        { code: c.team, lineup: c.starters, bench: c.subs, kit: myKit, gkKit: myGk, formation: c.formation, style: c.style, cond: c.cond ? Object.assign({}, c.cond) : {} },
+        { code: c.team, lineup: c.starters, bench: c.subs, kit: myKit, gkKit: myGk, formation: c.formation, style: c.style, cond: c.cond ? Object.assign({}, c.cond) : {}, slotted: !!c.slotted, passLen: c.passLen, shotFreq: c.shotFreq },
         { code: c.opp, lineup: ol.starters, bench: ol.subs, kit: opKit, gkKit: U.colorDist(opGk, myGk) < 60 ? gkColor('#8E44AD', myKit, opKit) : opGk, formation: ot.formation, style: ot.style },
       ],
     });
@@ -425,14 +508,14 @@ const App = {
       <button class="hb" data-a="m.panel">${IC.clip}전술·교체</button>
       <div class="score">${flag(T0.code, 24, 18)}<span>${T0.name}</span><span class="sc disp" id="h-sc">0 : 0</span><span>${T1.name}</span>${flag(T1.code, 24, 18)}<span class="tm" id="h-tm"></span><span class="fl" id="h-fl" title="팀 파울 (6번째부터 제2 페널티킥)"></span></div>
       ${mgr ? spd : ''}
-      <button class="hb" data-a="m.pp" id="h-pp" aria-pressed="${!!T0.pp}" title="파워플레이: 공격 때 골키퍼도 올라감">PP <span class="tog ${T0.pp ? 'on' : ''}"><i></i></span></button>
-      ${m.mode === 'play' ? `<button class="hb" data-a="m.auto" aria-pressed="${m.auto}">자동 <span class="tog ${m.auto ? 'on' : ''}"><i></i></span></button>` : '<span class="hb" style="color:var(--acc)">감독 모드</span>'}
+      <button class="hb" data-a="m.auto" aria-pressed="${m.auto}" title="끄면 직접 플레이, 켜면 감독 모드(자동)">감독 모드 <span class="tog ${m.auto ? 'on' : ''}"><i></i></span></button>
     </div>`;
     if (mgr) {
       h += `<div class="mgr">
         <div class="lbl">팀 지시 · 재사용 15초</div>
         <div class="orders">${Object.keys(ORDERS).map((k) => `<button data-a="m.ord" data-v="${k}" id="o-${k}">${ORDERS[k]}<i></i></button>`).join('')}</div>
-        <div style="display:flex;align-items:center;gap:6px"><div style="flex:1"><div class="lbl">전술</div><div style="font-size:13px;font-weight:700" id="m-tac"></div></div><button class="btn sm" data-a="m.panel">변경</button></div>
+        <div style="display:flex;align-items:center;gap:6px"><div style="flex:1;min-width:0;font-size:12.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" id="m-tac"></div><button class="btn sm" data-a="m.panel" style="height:26px">전술 변경</button></div>
+        <div id="m-plan">${planSeg('m.plan', T0.passLen, T0.shotFreq)}</div>
         <div class="lbl">경기 체력 · 탭하면 교체</div>
         <div id="m-st" style="display:flex;flex-direction:column;gap:2px"></div>
         <div id="m-sub" style="font-size:11px;color:var(--mut2);margin-top:auto;line-height:1.4"></div>
@@ -447,11 +530,11 @@ const App = {
     this.hud.innerHTML = h;
     Object.assign(this.A, {
       'm.panel': () => this.openPanel('pause'),
-      'm.auto': () => { m.setAuto(!m.auto); if (m.auto) this.speed = 1; Input.reset(); this.buildHud(); },
+      'm.auto': () => { m.setAuto(!m.auto); this.speed = 1; Input.reset(); this.buildHud(); this.toast(m.auto ? '감독 모드 · 팀 지시와 전술로 운영' : '직접 플레이 · 공 가까운 선수를 조작', 1400); },
       'm.spd': (d) => { this.speed = +d.v; this.hud.querySelectorAll('[data-a="m.spd"]').forEach((b) => b.classList.toggle('on', +b.dataset.v === this.speed)); },
       'm.ord': (d) => { if (m.issueOrder(m.teams[0], d.v)) this.toast(ORDERS[d.v] + ' 지시', 1200); else this.toast('재사용 대기 중', 1000); },
       'm.sub': () => this.openPanel('pause'),
-      'm.pp': () => { m.setPP(m.teams[0], !m.teams[0].pp); },
+      'm.plan': (d) => { m.setPlan(0, d.k, d.v); const el = $('#m-plan', this.hud); if (el) el.innerHTML = planSeg('m.plan', m.teams[0].passLen, m.teams[0].shotFreq); },
     });
     if (!mgr && coarse()) Input.bindTouch(this.hud);
     this.hudT = 0; this.updHud();
@@ -463,8 +546,6 @@ const App = {
     const t0 = m.teams[0];
     const fl = $('#h-fl', this.hud);
     if (fl) { const f0 = t0.fouls || 0, f1 = m.teams[1].fouls || 0; fl.innerHTML = `파울 <b style="color:${f0 >= 5 ? '#FF6B6B' : 'inherit'}">${f0}</b>·<b style="color:${f1 >= 5 ? '#FF6B6B' : 'inherit'}">${f1}</b>`; }
-    const pp = $('#h-pp', this.hud);
-    if (pp) { pp.setAttribute('aria-pressed', !!t0.pp); const tg = pp.querySelector('.tog'); if (tg) tg.classList.toggle('on', !!t0.pp); }
     if (!m.auto) {
       const c = m.ctrl;
       if (c) {
@@ -485,6 +566,7 @@ const App = {
         const bar = el.querySelector('i'); if (bar) bar.style.width = (t0.order === k ? t0.orderT / 12 * 100 : 0) + '%';
       }
       const tac = $('#m-tac', this.hud); if (tac) tac.textContent = t0.formation + ' · ' + t0.style;
+      this.hud.querySelectorAll('[data-a="m.plan"]').forEach((el) => el.classList.toggle('on', t0[el.dataset.k] === el.dataset.v));
       const ms = $('#m-st', this.hud);
       if (ms) {
         ms.innerHTML = t0.players.slice().sort((a, b) => POS_RANK[a.info.pos] - POS_RANK[b.info.pos]).map((p) => {
@@ -493,7 +575,7 @@ const App = {
         }).join('');
       }
       const ss = $('#m-sub', this.hud);
-      if (ss) ss.innerHTML = (t0.subs.length ? `<b style="color:var(--acc)">교체 예약 ${t0.subs.length}건</b> · 다음 경기 중단 때 적용<br>` : '') + '50% 아래 속도·정확도 -10%';
+      if (ss) ss.innerHTML = (t0.subs.length ? `<b style="color:var(--acc)">교체 예약 ${t0.subs.length}건</b> · 다음 경기 중단 때 적용<br>` : '') + '체력 50% 아래면 속도·정확도 -10%';
     }
   },
   handleEvents(now) {
@@ -518,10 +600,6 @@ const App = {
         const pen = e.pen === 'pk' ? ' → 페널티킥!' : e.pen === 'pk2' ? ' → 제2 페널티킥 (10m)!' : e.n === 5 ? ' · 다음 반칙부터 제2 페널티킥' : '';
         const kick = e.pen && e.team === 1 && !m.auto ? ' · D(슛)로 차세요' : '';
         this.toast(`${T.name} 반칙 (팀 파울 ${e.n})${pen}${kick}`, e.pen ? 2600 : 1600);
-        this.updHud();
-      } else if (e.type === 'pp') {
-        if (e.team === 1) this.toast(`${m.teams[1].name} 파워플레이 ${e.on ? '시작 · 골키퍼가 올라와요' : '종료'}`, 1700);
-        else this.toast(e.on ? '파워플레이 ON · 공격 때 골키퍼도 올라가요 (빈 골문 주의)' : '파워플레이 OFF', 1500);
         this.updHud();
       } else if (e.type === 'gkdrop') this.toast('4초가 지나 골키퍼가 공을 내려놨어요 · 상대가 뺏으러 와요', 1800);
     }
@@ -583,7 +661,8 @@ const App = {
     const m = this.match, t = m.teams[0], kind = this.pk;
     const stOf = (idx) => Math.round(t.stam[idx] != null ? t.stam[idx] : (t.cond[idx] != null ? t.cond[idx] : 100));
     const outs = t.subs.map((s) => s.out), ins = t.subs.map((s) => s.in);
-    const fit = teamFit(t.code, t.players.map((p) => p.idx), t.formation, t.style);
+    const fitOrd = [t.players.find((p) => p.isGK)].concat(t.players.filter((p) => !p.isGK).sort((a, b) => a.slot - b.slot)).filter(Boolean).map((p) => p.idx);
+    const fit = teamFit(t.code, fitOrd, t.formation, t.style, true);
     const on = t.players.slice().sort((a, b) => POS_RANK[a.info.pos] - POS_RANK[b.info.pos]).map((p) => {
       const v = Math.round(p.stam), s = this.psel === p.idx, r = outs.includes(p.idx);
       return `<div class="srow" data-a="p.on" data-i="${p.idx}" style="height:27px;${s ? 'background:rgba(200,240,74,.15);outline:1.5px solid var(--acc)' : ''}${r ? ';opacity:.5' : ''}">${posChip(p.info.pos)}<b>${U.esc(p.name)}${r ? ' ↓' : ''}</b><span class="bar"><i style="width:${v}%;background:${stamColor(v)}"></i></span><span class="pc">${v}%</span></div>`;
@@ -604,9 +683,8 @@ const App = {
           <div class="forms f5">${Object.keys(FORMATIONS).map((f) => `<button class="form ${t.formation === f ? 'on' : ''}" data-a="p.form" data-v="${f}" style="padding:4px">${formSvg(f)}<b style="font-size:12.5px">${f}</b></button>`).join('')}</div>
           <div class="lbl">팀 스타일</div>
           <div class="seg" style="flex-wrap:wrap">${Object.keys(STYLES).map((s) => `<button data-a="p.sty" data-v="${s}" class="${t.style === s ? 'on' : ''}" style="flex:1 0 22%;font-size:11.5px;padding:0 2px">${s}</button>`).join('')}</div>
-          <div style="display:flex;align-items:center;gap:10px;padding:6px 10px;border-radius:9px;background:var(--card)"><span class="lbl">경기 중 5명 전술 적합도</span><b class="disp" style="font-size:22px;color:var(--acc)">${fit}%</b>
-            <button class="hb" data-a="p.pp" style="margin-left:auto" aria-pressed="${!!t.pp}">파워플레이 <span class="tog ${t.pp ? 'on' : ''}"><i></i></span></button></div>
-          <div style="font-size:11px;color:var(--mut)">${STYLES[t.style].desc} · 바꾸면 선수들이 새 위치로 이동<br>파워플레이: 공격 때 골키퍼가 하프라인 너머로 올라가 5번째 필드 선수처럼 · 공 뺏기면 빈 골문</div>
+          ${m.auto || m.mode === 'manager' ? `<div class="plans">${planSeg('p.plan', t.passLen, t.shotFreq)}</div>` : ''}
+          <div style="display:flex;align-items:center;gap:10px;padding:5px 10px;border-radius:9px;background:var(--card)"><span class="lbl">경기 중 5명 적합도</span><b class="disp" style="font-size:20px;color:var(--acc)">${fit}%</b><span style="font-size:10.5px;color:var(--mut);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${STYLES[t.style].desc}</span></div>
         </div>
         <div style="width:330px;display:flex;flex-direction:column;gap:4px">
           <div class="lbl">경기 중 5명 · 탭해서 뺄 선수 선택</div>${on}
@@ -619,6 +697,7 @@ const App = {
     Object.assign(this.A, {
       'p.form': (x) => { m.setTactic(0, x.v, null); this.drawPanel(); },
       'p.sty': (x) => { m.setTactic(0, null, x.v); this.drawPanel(); },
+      'p.plan': (x) => { m.setPlan(0, x.k, x.v); this.drawPanel(); },
       'p.on': (x) => { const i = +x.i; this.psel = this.psel === i ? null : i; this.drawPanel(); },
       'p.bench': (x) => {
         const i = +x.i;
@@ -630,7 +709,6 @@ const App = {
         this.psel = null; this.drawPanel();
       },
       'p.cancel': (x) => { t.subs.splice(+x.v, 1); this.drawPanel(); },
-      'p.pp': () => { m.setPP(t, !t.pp); m.ev = m.ev.filter((e) => e.type !== 'pp'); this.drawPanel(); },
       'p.resume': () => {
         this.ov.innerHTML = ''; m.paused = false;
         if (kind === 'half') m.secondHalf();
@@ -689,7 +767,7 @@ const App = {
       return { code: t.code, name: t.name, flag: t.flag, kit: t.kit, gkKit: t.gkKit, order: list, gk: infos.find((p) => p.isGK) || infos[0] };
     };
     this.ov.innerHTML = '';
-    this.sh = new Shootout({ teams: [build(m.teams[0], order), build(m.teams[1], null)], user: m.mode === 'manager' ? -1 : 0, level: m.level, sfx: (n) => SFX.play(n), onDone: (r) => this.finishMatch(r.pk) });
+    this.sh = new Shootout({ teams: [build(m.teams[0], order), build(m.teams[1], null)], user: m.auto ? -1 : 0, level: m.level, sfx: (n) => SFX.play(n), onDone: (r) => this.finishMatch(r.pk) });
     this.sh.coarse = coarse();
     this.sh.resize(this.rk);
     this.scene = 'pk';

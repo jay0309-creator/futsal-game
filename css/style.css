@@ -189,3 +189,32 @@ button{font-family:inherit;cursor:pointer;color:inherit;border:none;background:n
 .rot svg{animation:rotp 1.6s ease-in-out infinite}
 @keyframes rotp{0%,20%{transform:rotate(0)}60%,100%{transform:rotate(-90deg)}}
 @media (orientation:portrait) and (pointer:coarse){.rot{display:flex}}
+
+.mpitch{position:relative;height:100px;border-radius:8px;background:linear-gradient(90deg,#1D7644,#21854C);border:1px solid rgba(255,255,255,.35);flex:none}
+.mpitch:before{content:'';position:absolute;left:50%;top:0;bottom:0;border-left:1px solid rgba(255,255,255,.3)}
+.pchip{position:absolute;transform:translate(-50%,-50%);width:62px;height:21px;border-radius:6px;font-size:10.5px;font-weight:700;background:rgba(15,26,23,.88);border:1.5px solid #9BD06A;color:#F2F5F3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 3px;text-align:left;display:block;line-height:18px}
+.pchip i{font-style:normal;font-size:8.5px;color:var(--mut);margin-right:2px}
+.pchip.mis{border-color:#FF9F43}
+.pchip.empty{border-style:dashed;border-color:var(--mut);color:var(--mut)}
+.pchip.on{border-color:var(--acc);background:var(--acc);color:#10201A;box-shadow:0 0 0 2px rgba(200,240,74,.35)}
+.pchip.on i{color:#10201A}
+.pchip.gk{position:static;transform:none;width:auto;max-width:110px;flex:none;border-color:#F5C542;height:22px}
+.pchip.gk.on{border-color:var(--acc)}
+.plan{display:flex;align-items:center;gap:6px}
+.plan>span{width:26px;flex:none;font-size:11px;color:var(--mut2);font-weight:700;line-height:24px}
+.seg.pseg{flex:1;gap:4px}.seg.pseg button{height:24px;font-size:11.5px;border-radius:7px}
+.plans{display:flex;gap:10px}.plans .plan{flex:1}
+.prow.two{height:40px;align-items:center}
+.prow .pm{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.prow .pm .l1{display:flex;align-items:center;gap:6px;min-width:0;white-space:nowrap;overflow:hidden}
+.prow .pm .l1 .nm{flex:none;max-width:96px}
+.prow .pm .l1 .ft{width:auto;font-size:10px}
+.prow .trn{font-size:9.5px;font-weight:700;color:#F5C542;background:rgba(245,197,66,.1);border:1px solid rgba(245,197,66,.3);border-radius:4px;padding:0 4px;line-height:14px;flex:none}
+.prow .pm .l2{display:flex;gap:7px;font-size:9.5px;white-space:nowrap;overflow:hidden}
+.prow .pm .l2 span{display:inline-flex;gap:2px;align-items:baseline;padding:0 2px;border-radius:3px}
+.prow .pm .l2 i{font-style:normal;color:var(--mut)}
+.prow .pm .l2 b{font-size:10.5px;font-weight:800}
+.prow .pm .l2 span.key{outline:1px solid rgba(200,240,74,.7)}
+.mgr{gap:5px}
+.mgr .orders button{height:30px}
+#m-st .srow{height:20px}

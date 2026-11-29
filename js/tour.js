@@ -79,13 +79,22 @@ function aiTactic(code) {
   const style = TEAM_STYLE[code] || '점유형';
   return { style, formation: U.pick(STYLE_FORM[style]) };
 }
-function teamFit(code, starters, formation, style) {
+// slotted: starters의 필드 선수 순서 = 포메이션 자리 순서 → 자리별 역할과 포지션 비교
+function slotMismatch(formation, field) {
+  let mis = 0;
+  field.forEach((p, k) => {
+    const role = slotRole(formation, k);
+    if (p.pos !== role) mis += p.pos === 'MF' || role === 'MF' ? 0.5 : 1;
+  });
+  return mis;
+}
+function teamFit(code, starters, formation, style, slotted) {
   const field = starters.map((i) => playerInfo(code, i)).filter((p) => !p.isGK);
   if (!field.length) return 50;
   const key = STYLES[style].key;
   const z = field.reduce((a, p) => a + keyZ(p, key), 0) / field.length;
   const ovr = field.reduce((a, p) => a + p.ovr, 0) / field.length;
-  const mis = posMismatch(formCounts(formation), field);
+  const mis = slotted ? slotMismatch(formation, field) : posMismatch(formCounts(formation), field);
   return Math.round(U.clamp(64 + z * 13 + (ovr - 80) * 0.9 - mis * 4, 30, 99));
 }
 function poisson(l) { let L = Math.exp(-l), k = 0, p = 1; do { k++; p *= Math.random(); } while (p > L); return k - 1; }
