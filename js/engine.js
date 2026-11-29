@@ -4,7 +4,7 @@ const PITCH = { L: 44, W: 22, CY: 11, GY0: 9.5, GY1: 12.5, GH: 2 };
 const FR = 5.8; // 땅볼 감속 (m/s²)
 const SHOT_FULL = 1 / 1.2; // (승부차기 외에는 안 씀)
 const PASS_MUL = 1.44; // 패스 공 속도 배율 (처음 대비 1.2×1.2)
-const SHOT_MUL = 2; // 슛 공 속도 배율
+const SHOT_MUL = 1.4; // 슛 공 속도 배율
 
 const FORMATIONS = {
   '2-1-2': { label: '균형', slots: [[.18, .46, .26], [.18, .46, .74], [.34, .62, .5], [.5, .82, .28], [.5, .82, .72]] },
