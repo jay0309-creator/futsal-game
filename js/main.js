@@ -2,9 +2,8 @@
 'use strict';
 // 화면 좌표 → 게임 화면(844×390) 좌표. 세로로 들고 있으면 게임 화면을 90° 돌려 보여주므로 거꾸로 돌려 계산
 function toStage(cx, cy) {
-  const k = App.scale, W = window.innerWidth, H = window.innerHeight;
-  if (App.rot) return { x: 422 + (cy - H / 2) / k, y: 195 - (cx - W / 2) / k };
-  const r = App.stage.getBoundingClientRect();
+  const k = App.scale, r = App.stage.getBoundingClientRect();
+  if (App.rot) { const mx = r.left + r.width / 2, my = r.top + r.height / 2; return { x: 422 + (cy - my) / k, y: 195 - (cx - mx) / k }; }
   return { x: (cx - r.left) / k, y: (cy - r.top) / k };
 }
 function stagePt(e) { return toStage(e.clientX, e.clientY); }
@@ -80,7 +79,17 @@ const Input = {
 };
 
 function fit() {
-  const W = window.innerWidth, H = window.innerHeight;
+  // 실제로 보이는 영역(visualViewport) 기준: 브라우저 확대·글자 크기 설정, 아래 도구 막대가 있어도 한 화면에 들어오게
+  const vv = window.visualViewport;
+  const W = vv ? vv.width : window.innerWidth, H = vv ? vv.height : window.innerHeight;
+  const ox = vv ? vv.offsetLeft : 0, oy = vv ? vv.offsetTop : 0;
+  App.stage.style.left = (ox + W / 2) + 'px'; App.stage.style.top = (oy + H / 2) + 'px';
+  // 확대된 채로 열렸으면 배율 1로 되돌리기 시도 (안 되는 브라우저는 위처럼 보이는 영역에 맞춤)
+  if (vv && vv.scale > 1.05 && !App.vpReset) {
+    App.vpReset = true;
+    const mt = document.querySelector('meta[name=viewport]');
+    if (mt) { const c = mt.getAttribute('content'); mt.setAttribute('content', c + ', minimum-scale=1'); setTimeout(() => mt.setAttribute('content', c), 300); }
+  }
   // 폰을 세로로 들고 있으면 '돌려주세요' 대신 게임 화면을 옆으로 눕혀서 보여줌 → 폰만 돌리면 바로 가로 화면
   const rot = H > W * 1.05;
   const k = rot ? Math.min(H / 844, W / 390) : Math.min(W / 844, H / 390);
@@ -129,6 +138,7 @@ window.addEventListener('DOMContentLoaded', () => {
   Input.init();
   fit();
   addEventListener('resize', fit);
+  if (window.visualViewport) { visualViewport.addEventListener('resize', fit); visualViewport.addEventListener('scroll', fit); }
   addEventListener('orientationchange', () => setTimeout(fit, 200));
   GFX.load(() => { requestAnimationFrame(loop); });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (App.sh) App.sh.bg = null; App.ren.bg = null; });
