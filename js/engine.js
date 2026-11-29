@@ -12,7 +12,7 @@ const FORMATIONS = {
 const STYLES = {
   '점유형': { desc: '짧은 패스로 공을 오래 가짐. 슛은 확실할 때만.', key: 'pas', line: 0, width: 1, press: 1, pressDist: 7, fwd: .25, safe: .25, shoot: .06, drib: .7, lob: .5, wing: 0, tempo: 1.25 },
   '역습형': { desc: '내려서 기다리다 공을 뺏으면 빠르게 앞으로.', key: 'spd', line: -.1, width: .95, press: 1, pressDist: 5, fwd: .55, safe: .1, shoot: -.03, drib: 1.2, lob: 1.4, wing: 0, tempo: .7, counter: 1 },
-  '전방압박': { desc: '2~3명이 높은 곳에서 공 가진 상대를 바로 압박.', key: 'sta', line: .12, width: 1, press: 3, pressDist: 14, fwd: .4, safe: .15, shoot: 0, drib: 1, lob: 1, wing: 0, tempo: .9 },
+  '전방압박': { desc: '2~3명이 높은 곳에서 공 가진 상대를 바로 압박.', key: 'sta', line: .12, width: 1, press: 2, pressDist: 10, fwd: .4, safe: .15, shoot: 0, drib: 1, lob: 1, wing: 0, tempo: .9 },
   '측면공격': { desc: '좌우로 넓게 벌려 측면 돌파와 크로스로 공격.', key: 'drb', line: .02, width: 1.2, press: 1, pressDist: 7, fwd: .35, safe: .15, shoot: .02, drib: 1.1, lob: 1.1, wing: .25, tempo: 1 },
   '밀집수비': { desc: '라인을 내리고 좁게 서서 골문 앞을 단단히.', key: 'def', line: -.2, width: .78, press: 1, pressDist: 4, fwd: .4, safe: .15, shoot: -.02, drib: 1, lob: 1.2, wing: 0, tempo: .9 },
 };
@@ -172,10 +172,20 @@ class Match {
       if (ph === 'def' && b.owner && !b.owner.hands) {
         const S = STYLES[t.style];
         let n = S.press, pd = S.pressDist;
-        if (t.order === 'press') { n = 3; pd = 15; } else if (t.order === 'drop') { n = 1; pd = 3; }
+        if (t.style === '전방압박' && this.fx(t, b.x) > 28) n = 3;
+        if (t.order === 'press') { n = 3; pd = 12; } else if (t.order === 'drop') { n = 1; pd = 3; }
         const cand = t.players.filter((p) => !p.isGK && p.state === 'ok')
           .sort((a, c) => U.dist(a.x, a.y, b.x, b.y) - U.dist(c.x, c.y, b.x, b.y));
         cand.forEach((p, k) => { if (k === 0 || (k < n && U.dist(p.x, p.y, b.x, b.y) < pd)) t.pressers.push(p); });
+      }
+      t.interceptor = null;
+      if (ph === 'def' && !b.owner && b.target) {
+        let bd = 1e9;
+        for (const p of t.players) {
+          if (p.isGK || p.state !== 'ok') continue;
+          const d = U.dist(p.x, p.y, b.target.x, b.target.y);
+          if (d < bd) { bd = d; t.interceptor = p; }
+        }
       }
       t.supporter = null;
       if (ph === 'att' && b.owner && b.owner.t === t) {
@@ -244,7 +254,8 @@ class Match {
     if (this.chg) this.chg.t += dt;
     const mine = b.owner === c;
     if (passDown) {
-      if (mine || incoming) this.chg = { k: 'pass', t: 0 };
+      if (mine && c.ctl <= 0 && !(taker && !this.rs.ready)) this.userKick(c, 'pass', 0);
+      else if (mine || incoming || taker) this.queued = { k: 'pass', pw: 0, t: 0.8 };
       else if (!(this.phase === 'restart' && this.rs && this.rs.t === c.t)) this.switchCtrl();
     }
     if (shootDown) {
@@ -252,9 +263,9 @@ class Match {
       else if (b.owner && b.owner.t !== c.t) this.tackle(c);
     }
     if (this.chg && b.owner && b.owner.t !== c.t) this.chg = null;
-    if (this.chg && ((passUp && this.chg.k === 'pass') || (shootUp && this.chg.k === 'shoot'))) {
-      const k = this.chg.k;
-      const pw = k === 'pass' ? U.clamp(this.chg.t / 0.9, 0.12, 1) : U.clamp(this.chg.t / 1.0, 0.15, 1);
+    if (this.chg && shootUp && this.chg.k === 'shoot') {
+      const k = 'shoot';
+      const pw = U.clamp(this.chg.t / 1.0, 0.15, 1);
       this.chg = null;
       if (b.owner === c && c.ctl <= 0 && !(taker && !this.rs.ready)) this.userKick(c, k, pw);
       else this.queued = { k, pw, t: 0.8 };
@@ -279,12 +290,13 @@ class Match {
     const inp = this.input;
     const aim = this.userAim(c);
     if (k === 'pass') {
-      const tgt = this.pickPassTarget(c, aim, pw);
+      const tgt = this.pickPassTarget(c, aim);
       if (tgt) {
-        const lob = pw >= 0.85 && U.dist(c.x, c.y, tgt.x, tgt.y) > 8;
+        const o = this.other(c.t);
+        const lob = this.laneOpen(c, tgt, o) < 0.3 && U.dist(c.x, c.y, tgt.x, tgt.y) > 9;
         this.passTo(c, tgt, lob, 1);
         if (!tgt.isGK) this.setCtrl(tgt);
-      } else this.passDir(c, aim, 3 + pw * 25, pw >= 0.85);
+      } else this.passDir(c, aim, 10, false);
     } else {
       let ty;
       if (Math.abs(inp.my) > 0.35) ty = inp.my < 0 ? 9.95 : 12.05;
@@ -292,29 +304,30 @@ class Match {
       this.shoot(c, pw, ty, 1);
     }
   }
-  pickPassTarget(c, aim, pw) {
-    const cone = (c.tr.has('플레이메이커') ? 45 : 30) * Math.PI / 180;
-    const D = 3 + pw * 25;
+  // 누르면 바로: 방향(조이스틱/바라보는 쪽)과 패스 길·빈 공간을 함께 보고 가장 좋은 동료를 고름
+  pickPassTarget(c, aim) {
+    const o = this.other(c.t), inp = this.input;
+    const steer = Math.hypot(inp.mx, inp.my) > 0.3 ? 1.5 : 0.8;
+    const wide = c.tr.has('플레이메이커') ? 0.8 : 1;
     let best = null, bs = 1e9;
     for (const m of c.t.players) {
       if (m === c) continue;
       const a = Math.abs(U.angDiff(Math.atan2(m.y - c.y, m.x - c.x), aim));
-      if (a > cone) continue;
       const d = U.dist(c.x, c.y, m.x, m.y);
-      const sc = a / cone * 0.9 + Math.abs(d - D) / 10 + (m.isGK ? 0.6 : 0);
+      let sc = a * steer * wide + (1 - this.laneOpen(c, m, o)) * 0.6 + (1 - U.clamp((this.nearestOpp(m, o) - 0.8) / 4, 0, 1)) * 0.3;
+      if (d > 20) sc += (d - 20) / 10;
+      if (d < 2.5) sc += 0.6;
+      if (m.isGK) sc += 0.9;
       if (sc < bs) { bs = sc; best = m; }
     }
     return best;
   }
-  // 차지 중 표시용: 예상 패스 목표 지점
+  // 공을 가진 동안 표시용: 지금 누르면 받을 동료
   previewPass() {
-    const c = this.ctrl; if (!c || !this.chg || this.chg.k !== 'pass') return null;
-    const pw = U.clamp(this.chg.t / 0.9, 0.12, 1);
-    const aim = this.userAim(c);
-    const m = this.pickPassTarget(c, aim, pw);
-    if (m) return { x: m.x, y: m.y, p: m };
-    const D = 3 + pw * 25;
-    return { x: c.x + Math.cos(aim) * D, y: c.y + Math.sin(aim) * D, p: null };
+    const c = this.ctrl;
+    if (!c || this.auto || this.ball.owner !== c || this.chg) return null;
+    const m = this.pickPassTarget(c, this.userAim(c));
+    return m ? { x: m.x, y: m.y, p: m } : null;
   }
 
   // ───── 킥 ─────
@@ -592,8 +605,10 @@ class Match {
         const ux = ogx - b.x, uy = 11 - b.y, L = Math.hypot(ux, uy) || 1;
         tx = b.x + ux / L * 0.9; ty = b.y + uy / L * 0.9;
         p.spr = U.dist(p.x, p.y, tx, ty) > 3 && p.gauge > 0.3;
-      } else if (!b.owner && b.target && b.target.t !== t) {
-        tx = b.target.x; ty = b.target.y; p.spr = true;
+      } else if (!b.owner && b.target && t.interceptor === p) {
+        const ogx = t.dir > 0 ? 0 : 44, r = b.target;
+        const ux = ogx - r.x, uy = 11 - r.y, L = Math.hypot(ux, uy) || 1;
+        tx = r.x + ux / L * 1.0; ty = r.y + uy / L * 1.0; p.spr = true;
       } else {
         // 마킹: 내 자리 근처 상대
         let mk = null, md = 7;
@@ -795,10 +810,11 @@ class Match {
     const d = U.dist(p.x, p.y, b.x, b.y);
     if (d > 1.15) return;
     const lv = this.lvOf(p.t);
-    if (Math.random() > (2.2 + lv.gk * 10) * dt) return;
+    const touch = d < 0.6; // 공이 키퍼 몸에 닿음
+    if (Math.random() > (touch ? 14 : 4 + lv.gk * 15) * dt) return;
     p.kcd = 0.3;
     p.dive = { t: 0.5, side: Math.sign(b.y - p.y) || 1 };
-    const pr = 0.5 + (p.s.rea - this.stat(c, 'drb')) / 150 + lv.gk + (b.gap - 0.45) * 0.5;
+    const pr = 0.5 + (touch ? 0.3 : 0) + (p.s.rea - this.stat(c, 'drb')) / 150 + lv.gk + (b.gap - 0.45) * 0.5 - (c.tr.has('드리블 마술사') ? 0.15 : 0);
     if (Math.random() < U.clamp(pr, 0.15, 0.9)) {
       c.state = 'stum'; c.st = 0.4; c.kcd = 0.4;
       this.gainBall(p);

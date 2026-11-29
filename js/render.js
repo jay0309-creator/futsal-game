@@ -138,12 +138,11 @@ class Renderer {
       g.lineTo(cx + Math.cos(a + 2.3) * 4, cy + Math.sin(a + 2.3) * 4);
       g.lineTo(cx + Math.cos(a - 2.3) * 4, cy + Math.sin(a - 2.3) * 4); g.fill();
     }
-    // 패스 미리보기
+    // 지금 패스하면 받을 동료 (발밑 점선 원)
     const pv = m.previewPass();
     if (pv && user) {
-      g.save(); g.strokeStyle = 'rgba(200,240,74,.9)'; g.lineWidth = 2; g.setLineDash([5, 4]);
-      g.beginPath(); g.moveTo(this.X(user.x), this.Y(user.y)); g.lineTo(this.X(pv.x), this.Y(pv.y)); g.stroke();
-      g.setLineDash([]); g.beginPath(); g.arc(this.X(pv.x), this.Y(pv.y), pv.p ? 0.8 * s : 4, 0, 7); g.stroke(); g.restore();
+      g.save(); g.strokeStyle = 'rgba(242,245,243,.75)'; g.lineWidth = 1.5; g.setLineDash([3, 3]);
+      g.beginPath(); g.arc(this.X(pv.x), this.Y(pv.y), 0.8 * s, 0, 7); g.stroke(); g.restore();
     }
     for (const p of ps) this.drawPlayer(g, p, m);
     this.drawBall(g, m.ball);
@@ -153,11 +152,11 @@ class Renderer {
     if (bo && bo !== user) this.label(g, bo, false);
     // 차지 게이지
     if (user && m.chg) {
-      const k = m.chg.k, pw = k === 'pass' ? U.clamp(m.chg.t / 0.9, 0, 1) : U.clamp(m.chg.t / 1.0, 0, 1);
+      const k = m.chg.k, pw = U.clamp(m.chg.t / 1.0, 0, 1);
       const cx = this.X(user.x), cy = this.Y(user.y), r = 0.85 * s + 9;
       g.lineWidth = 4; g.strokeStyle = 'rgba(15,26,23,.7)';
       g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.stroke();
-      g.strokeStyle = k === 'pass' ? (pw >= 0.85 ? '#7FD3FF' : '#F2F5F3') : (pw > 0.88 ? '#FF9F43' : '#C8F04A');
+      g.strokeStyle = pw > 0.88 ? '#FF9F43' : '#C8F04A';
       g.beginPath(); g.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pw); g.stroke();
       if (k === 'shoot') {
         const a = -Math.PI / 2 + Math.PI * 2 * 0.88;
