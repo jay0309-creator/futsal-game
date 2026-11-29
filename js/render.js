@@ -241,10 +241,10 @@ class Renderer {
   }
   label(g, p, me) {
     const s = this.s, X = this.X(p.x), Y = this.Y(p.y) - 1.05 * s - 12;
-    g.font = (me ? '700 11px' : '700 10px') + ' "Noto Sans KR", sans-serif';
-    const tw = g.measureText(p.name).width + 12;
+    g.font = (me ? '700 10px' : '700 9px') + ' "Noto Sans KR", sans-serif';
+    const tw = g.measureText(p.name).width + 10;
     g.fillStyle = 'rgba(15,26,23,.85)';
-    rr(g, X - tw / 2, Y - 8, tw, 15, 5); g.fill();
+    rr(g, X - tw / 2, Y - 7, tw, 14, 5); g.fill();
     g.fillStyle = me ? '#F2F5F3' : '#C9D6CF'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(p.name, X, Y);
     g.textBaseline = 'alphabetic';
@@ -255,9 +255,9 @@ class Renderer {
     }
   }
   bubble(g, x, y, text) {
-    g.font = '700 11px "Noto Sans KR", sans-serif';
-    const tw = g.measureText(text).width + 14;
-    g.fillStyle = 'rgba(200,240,74,.95)'; rr(g, x - tw / 2, y - 9, tw, 18, 9); g.fill();
+    g.font = '700 9px "Noto Sans KR", sans-serif';
+    const tw = g.measureText(text).width + 10;
+    g.fillStyle = 'rgba(200,240,74,.82)'; rr(g, x - tw / 2, y - 7, tw, 14, 7); g.fill();
     g.fillStyle = '#0F1A17'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, x, y); g.textBaseline = 'alphabetic';
   }
 }

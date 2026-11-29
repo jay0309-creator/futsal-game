@@ -7,6 +7,9 @@ const IC = {
   clip: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#C8F04A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9zM9 12h6M9 16h4"/></svg>',
 };
 const LV_NAME = ['', '입문', '쉬움', '보통', '어려움', '최상'];
+// 선수 목록에 보여줄 핵심 능력치 3개: 전술 스타일별 / (엔트리처럼 전술 전이면) 포지션별
+const STYLE_STATS = { '점유형': ['pas', 'drb', 'sta'], '역습형': ['spd', 'sho', 'pas'], '전방압박': ['sta', 'def', 'spd'], '측면공격': ['drb', 'spd', 'pas'], '밀집수비': ['def', 'sta', 'pas'], '피보 플레이': ['sho', 'drb', 'pas'], '하프 압박': ['def', 'sta', 'spd'], '빠른 원터치': ['pas', 'spd', 'drb'] };
+const POS_STATS = { DF: ['def', 'spd', 'pas'], MF: ['pas', 'drb', 'sta'], FW: ['sho', 'spd', 'drb'] };
 const STAT_NAMES = { spd: '속도', drb: '드리블', pas: '패스', sho: '슛', def: '수비', sta: '체력', rea: '반응', gpos: '위치', kick: '킥' };
 const STYLE_KEY_TXT = { pas: '패스', spd: '속도', sta: '체력', drb: '드리블', def: '수비', sho: '슛' };
 const coarse = () => !!(window.matchMedia && matchMedia('(pointer:coarse)').matches);
@@ -60,6 +63,18 @@ const App = {
     const sc = this.ui.querySelector('.scroll'); if (sc) sc.scrollTop = 0;
     this.stage.scrollTop = 0; this.stage.scrollLeft = 0; this.ui.scrollTop = 0;
   },
+  // 작은 설명 말풍선 (특성 등). 다시 누르거나 3.5초 뒤 닫힘
+  popTip(el, title, text) {
+    const old = $('.tpop', this.stage); if (old) { old.remove(); if (old.dataset.k === title) return; }
+    const sr = this.stage.getBoundingClientRect(), r = el.getBoundingClientRect(), k = sr.width / 844;
+    const d = document.createElement('div'); d.className = 'tpop'; d.dataset.k = title;
+    d.innerHTML = `<b>${U.esc(title)}</b>${U.esc(text)}`;
+    const x = U.clamp((r.left - sr.left) / k, 8, 844 - 268), y = (r.bottom - sr.top) / k + 4;
+    d.style.left = x + 'px'; d.style.top = (y > 300 ? (r.top - sr.top) / k - 64 : y) + 'px';
+    d.onclick = () => d.remove();
+    this.stage.appendChild(d);
+    setTimeout(() => d.remove(), 3500);
+  },
   toast(msg, ms) {
     const old = $('.toast', this.stage); if (old) old.remove();
     const d = document.createElement('div'); d.className = 'toast'; d.textContent = msg;
@@ -68,7 +83,7 @@ const App = {
   },
   confirm(msg, yes) {
     const d = document.createElement('div'); d.className = 'dim'; d.style.zIndex = 40;
-    d.innerHTML = `<div class="modal" style="width:360px"><div style="font-size:14px;font-weight:700;line-height:1.5">${msg}</div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-a="cf.no">취소</button><button class="btn pri" data-a="cf.yes">확인</button></div></div>`;
+    d.innerHTML = `<div class="modal" style="width:360px"><div style="font-size:12.5px;font-weight:700;line-height:1.5">${msg}</div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-a="cf.no">취소</button><button class="btn pri" data-a="cf.yes">확인</button></div></div>`;
     this.stage.appendChild(d);
     this.A['cf.no'] = () => d.remove();
     this.A['cf.yes'] = () => { d.remove(); yes(); };
@@ -110,7 +125,7 @@ const App = {
           <div class="seg"><button class="${st.type === 'friendly' ? 'on' : ''}" data-a="type" data-v="friendly">친선전</button><button class="${st.type === 'tour' ? 'on' : ''}" data-a="type" data-v="tour">토너먼트</button></div>
           ${cont ? `<button class="btn" data-a="cont" style="justify-content:space-between">${flag(tr.team, 22, 16)}<span style="flex:1;text-align:left">이어하기 · ${ROUND_NAMES[tr.round]} · ${TEAMS[tr.team].name}</span><span style="color:var(--acc)">▶</span></button>` : ''}
           <div style="display:flex;gap:8px;margin-top:2px">
-            <button class="btn" data-a="quick" style="flex:1.3;height:50px;flex-direction:column;gap:1px;align-items:flex-start;padding:0 12px"><span>빠른 시작 · 친선전</span><small style="font-size:10px;color:var(--mut);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:210px">${U.esc(q)}</small></button>
+            <button class="btn" data-a="quick" style="flex:1.3;height:50px;flex-direction:column;gap:1px;align-items:flex-start;padding:0 12px"><span>빠른 시작 · 친선전</span><small style="font-size:9px;color:var(--mut);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:210px">${U.esc(q)}</small></button>
             <button class="btn pri" data-a="start" style="flex:1;height:50px">새로 설정 →</button>
           </div>
         </div>
@@ -157,11 +172,11 @@ const App = {
         const T = TEAMS[sel], rank = ranks.indexOf(sel) + 1;
         const two = T.players.filter((r) => r[3].length >= 2).length;
         const tier = rank <= 4 ? '최상위권' : rank <= 9 ? '상위권' : rank <= 13 ? '중위권' : '하위권';
-        side = `<div style="display:flex;align-items:center;gap:10px">${flag(sel, 64, 48)}<div><div class="disp" style="font-size:22px;line-height:1.1">${T.name}</div><div style="font-size:11px;color:var(--mut2)">17개국 중 ${rank}위 · ${tier}</div></div></div>
-          <div style="display:flex;gap:16px;align-items:flex-end;font-size:11px;color:var(--mut2)"><div>팀 전력<br><b class="disp" style="font-size:26px;color:var(--acc);line-height:1">${T.ovr}</b></div><div>특성 2개 선수<br><b style="font-size:15px;color:var(--tx)">${two}명</b></div></div>`;
+        side = `<div style="display:flex;align-items:center;gap:10px">${flag(sel, 64, 48)}<div><div class="disp" style="font-size:20px;line-height:1.1">${T.name}</div><div style="font-size:10px;color:var(--mut2)">17개국 중 ${rank}위 · ${tier}</div></div></div>
+          <div style="display:flex;gap:16px;align-items:flex-end;font-size:10px;color:var(--mut2)"><div>팀 전력<br><b class="disp" style="font-size:23.5px;color:var(--acc);line-height:1">${T.ovr}</b></div><div>특성 2개 선수<br><b style="font-size:13.5px;color:var(--tx)">${two}명</b></div></div>`;
       } else side = `<div style="height:84px;border:1.5px dashed var(--line2);border-radius:10px"></div>`;
-      const lvBlock = `<div class="lbl">난이도</div><div class="seg">${[1, 2, 3, 4, 5].map((l) => `<button data-a="lv" data-v="${l}" class="${st.level === l ? 'on' : ''}">${l}</button>`).join('')}</div><div style="font-size:11px;color:var(--mut)">${st.level} ${LV_NAME[st.level]} · ${st.mode === 'manager' ? '양 팀 AI 수준' : '상대 AI 수준 (우리 팀 동료는 3 고정)'}</div>`;
-      const ttBlock = `<div class="lbl">진행 방식</div><div class="seg"><button data-a="tt" data-v="normal" class="${st.tourType === 'normal' ? 'on' : ''}">일반</button><button data-a="tt" data-v="challenge" class="${st.tourType === 'challenge' ? 'on' : ''}">도전</button></div><div style="font-size:11px;color:var(--mut)">${st.tourType === 'normal' ? '모든 경기 같은 난이도' : '라운드마다 난이도 +1 (최대 5)'}</div>`;
+      const lvBlock = `<div class="lbl">난이도</div><div class="seg">${[1, 2, 3, 4, 5].map((l) => `<button data-a="lv" data-v="${l}" class="${st.level === l ? 'on' : ''}">${l}</button>`).join('')}</div><div style="font-size:10px;color:var(--mut)">${st.level} ${LV_NAME[st.level]} · ${st.mode === 'manager' ? '양 팀 AI 수준' : '상대 AI 수준 (우리 팀 동료는 3 고정)'}</div>`;
+      const ttBlock = `<div class="lbl">진행 방식</div><div class="seg"><button data-a="tt" data-v="normal" class="${st.tourType === 'normal' ? 'on' : ''}">일반</button><button data-a="tt" data-v="challenge" class="${st.tourType === 'challenge' ? 'on' : ''}">도전</button></div><div style="font-size:10px;color:var(--mut)">${st.tourType === 'normal' ? '모든 경기 같은 난이도' : '라운드마다 난이도 +1 (최대 5)'}</div>`;
       let extra = '';
       if (kind === 'opp') extra = lvBlock;
       if (kind === 'my' && tourFlow) extra = lvBlock + ttBlock;
@@ -290,20 +305,27 @@ const App = {
       list.sort((a, b) => (st.sort === 'pos' ? POS_RANK[a.pos] - POS_RANK[b.pos] : 0) || (st.sort === 'fit' ? (pf(b) || 0) - (pf(a) || 0) : 0) || b.ovr - a.ovr);
       const posCnt = (p) => infos.filter((x) => x.pos === p).length;
       const stLbl = (v) => (kind === 'entry' ? (v ? '선택' : '') : v === 1 ? '선발' : v === 2 ? '교체' : '');
-      const rows = list.map((p) => {
+      const row = (p) => {
         const v = sel[p.idx] || 0;
         const cls = v === 1 ? 's1' : v === 2 ? 's2' : '';
         const c = cond ? cond[p.idx] : null, f = showFit ? pf(p) : null;
-        const keys = p.isGK ? ['rea', 'gpos', 'kick'] : ['spd', 'drb', 'pas', 'sho', 'def', 'sta'];
-        const stats = keys.map((k) => { const x = p.stats[k]; return `<span class="${showFit && k === keyStat ? 'key' : ''}"><i>${STAT_NAMES[k]}</i><b style="color:${x >= 85 ? '#C8F04A' : x >= 72 ? '#E6EDE9' : 'var(--mut)'}">${x}</b></span>`; }).join('');
-        return `<div class="prow two ${cls}" data-a="tog" data-i="${p.idx}">
-          <span class="chip st ${cls}">${stLbl(v)}</span>${posChip(p.pos)}
-          <div class="pm"><div class="l1"><span class="nm">${U.esc(p.name)}</span><span class="ft">${footLabel(p)}</span>${p.traits.map((t) => `<span class="trn">${U.esc(t)}</span>`).join('')}</div><div class="l2">${stats}</div></div>
+        const keys = p.isGK ? ['rea', 'gpos', 'kick'] : showFit ? STYLE_STATS[st.style] : POS_STATS[p.pos];
+        const stats = keys.map((k) => { const x = p.stats[k]; return `<span><i>${STAT_NAMES[k]}</i><b style="color:${x >= 85 ? '#C8F04A' : x >= 72 ? '#E6EDE9' : 'var(--mut)'}">${x}</b></span>`; }).join('');
+        return `<div class="prow one ${cls}" data-a="tog" data-i="${p.idx}">
+          <span class="chip st ${cls}">${stLbl(v)}</span>${posChip(p.pos)}<span class="nm">${U.esc(p.name)}</span>
+          <span class="trs">${p.traits.map((t) => `<button class="trn" data-a="trait" data-t="${U.esc(t)}">${U.esc(t)}</button>`).join('')}</span>
+          <span class="ks">${stats}</span>
           ${c != null ? `<span class="cd" style="color:${condColor(c)}">${c}%</span>` : ''}
           ${showFit ? `<span class="fi" style="color:${f == null ? 'var(--mut)' : f >= 80 ? '#C8F04A' : f >= 68 ? '#9BD06A' : 'var(--mut2)'}">${f == null ? '-' : f}</span>` : ''}
           <span class="ov">${p.ovr}</span><button class="ib" data-a="info" data-i="${p.idx}" aria-label="상세">i</button></div>`;
+      };
+      // 선발 · 교체 · 나머지 묶음으로 나눠 보여줌
+      const groups = kind === 'entry' ? [['엔트리', 1], ['나머지', 0]] : kind === 'tmatch' ? [['선발', 1], ['교체', 2]] : [['선발', 1], ['교체', 2], ['나머지', 0]];
+      const rows = groups.map(([g, val]) => {
+        const arr = list.filter((p) => (sel[p.idx] || 0) === val);
+        return arr.length ? `<div class="pgrp">${g} ${arr.length}</div>` + arr.map(row).join('') : '';
       }).join('');
-      const mini = (arr) => arr.map((p) => `<div>${posChip(p.pos)}<b>${U.esc(p.name)}</b>${cond ? `<span style="font-size:10px;color:${condColor(cond[p.idx])}">${cond[p.idx]}%</span>` : ''}<span style="font-weight:900">${p.ovr}</span></div>`).join('');
+      const mini = (arr) => arr.map((p) => `<div>${posChip(p.pos)}<b>${U.esc(p.name)}</b>${cond ? `<span style="font-size:9px;color:${condColor(cond[p.idx])}">${cond[p.idx]}%</span>` : ''}<span style="font-weight:900">${p.ovr}</span></div>`).join('');
       const miniS = (arr) => arr.map((p) => `<div>${posChip(p.pos)}<b>${U.esc(p.name)}</b><span style="font-weight:900;color:${cond ? condColor(cond[p.idx]) : 'inherit'}">${p.ovr}</span></div>`).join('');
       const S = infos.filter((p) => sel[p.idx] === 1).sort((a, b) => POS_RANK[a.pos] - POS_RANK[b.pos] || b.ovr - a.ovr);
       const B = infos.filter((p) => sel[p.idx] === 2).sort((a, b) => POS_RANK[a.pos] - POS_RANK[b.pos] || b.ovr - a.ovr);
@@ -312,15 +334,15 @@ const App = {
       const fitIds = kind === 'entry' ? autoLineup(code, S.map((p) => p.idx), st.formation, null, 0, st.style).starters : slotted ? [gkS.idx].concat(st.slots) : S.map((p) => p.idx);
       const fit = S.length ? teamFit(code, fitIds, st.formation, st.style, slotted) : 0;
       const tacLine = `<div style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:9px;background:var(--card2)">
-          <div style="flex:1;min-width:0"><div style="font-size:10.5px;color:var(--mut)">${st.formation} ${FORMATIONS[st.formation].label} · ${st.style}</div><div style="font-size:11px;color:var(--mut2)">${kind === 'entry' ? '엔트리 최적 5명' : '선발 5명'} 전술 적합도</div></div>
-          <b class="disp" style="font-size:24px;color:var(--acc);line-height:1">${fit}%</b></div>`;
+          <div style="flex:1;min-width:0"><div style="font-size:9.5px;color:var(--mut)">${st.formation} ${FORMATIONS[st.formation].label} · ${st.style}</div><div style="font-size:10px;color:var(--mut2)">${kind === 'entry' ? '엔트리 최적 5명' : '선발 5명'} 전술 적합도</div></div>
+          <b class="disp" style="font-size:21.5px;color:var(--acc);line-height:1">${fit}%</b></div>`;
       let side;
       if (kind === 'entry') {
         const comp = ['GK', 'DF', 'MF', 'FW'].map((ps) => ps + ' ' + S.filter((p) => p.pos === ps).length).join(' · ');
         const half = Math.ceil(S.length / 2);
-        side = `<div style="display:flex;align-items:baseline;gap:6px"><span class="lbl">엔트리</span><b class="disp" style="font-size:20px;color:${S.length === N_ENTRY ? 'var(--acc)' : 'var(--tx)'}">${S.length}</b><span style="color:var(--mut)">/${N_ENTRY}</span><span style="margin-left:auto;font-size:10.5px;color:var(--mut2)">${comp}</span></div>
+        side = `<div style="display:flex;align-items:baseline;gap:6px"><span class="lbl">엔트리</span><b class="disp" style="font-size:18px;color:${S.length === N_ENTRY ? 'var(--acc)' : 'var(--tx)'}">${S.length}</b><span style="color:var(--mut)">/${N_ENTRY}</span><span style="margin-left:auto;font-size:9.5px;color:var(--mut2)">${comp}</span></div>
           <div style="display:flex;gap:8px"><div class="mlist" style="flex:1;min-width:0">${mini(S.slice(0, half))}</div><div class="mlist" style="flex:1;min-width:0">${mini(S.slice(half))}</div></div>
-          <div style="font-size:10.5px;color:var(--mut);line-height:1.45">경기마다 ${N_ENTRY}명 전원 출전 가능 (선발 5 + 교체 5) · 못 뛴 선수는 컨디션 +15<br>전술은 경기마다 시작 전에 골라요</div>`;
+          <div style="font-size:9.5px;color:var(--mut);line-height:1.45">경기마다 ${N_ENTRY}명 전원 출전 가능 · 전술은 경기 전에</div>`;
       } else {
         // 미니 경기장: 포메이션 자리마다 선수 배치 (공격 방향 →)
         const FS = FORMATIONS[st.formation].slots;
@@ -331,26 +353,26 @@ const App = {
           return `<button class="${cls}" data-a="slot" data-k="${k}" style="left:${x.toFixed(0)}px;top:${y.toFixed(0)}%"><i>${role}</i>${p ? U.esc(p.name) : '비어 있음'}</button>`;
         }).join('');
         const gkCls = ['pchip', 'gk', st.pick === 'gk' ? 'on' : ''].join(' ');
-        side = `${tacLine}<div style="display:flex;gap:12px;font-size:12px"><span>선발 <b style="color:var(--acc)">${S.length}</b>/${1 + N_FIELD}</span><span>교체 <b style="color:#7FD3FF">${B.length}</b>/${nSub}</span><span style="margin-left:auto;font-size:10.5px;color:var(--mut)">공격 방향 →</span></div>
+        side = `${tacLine}<div style="display:flex;gap:12px;font-size:11px"><span>선발 <b style="color:var(--acc)">${S.length}</b>/${1 + N_FIELD}</span><span>교체 <b style="color:#7FD3FF">${B.length}</b>/${nSub}</span><span style="margin-left:auto;font-size:9.5px;color:var(--mut)">공격 방향 →</span></div>
           <div class="mpitch">${chips}</div>
           <div style="display:flex;align-items:center;gap:6px"><button class="${gkCls}" data-a="slot" data-k="gk"><i>GK</i>${gkS ? U.esc(gkS.name) : '비어 있음'}</button>
-            <span style="font-size:10px;color:var(--mut);line-height:1.3">${st.pick != null ? '<b style="color:var(--acc)">넣을 선수를 목록에서 탭</b>' : '자리 탭 → 선수 탭 · 자리끼리 = 맞바꿈<br>주황 테두리 = 포지션 다름'}</span></div>
-          <div style="font-size:10.5px;color:var(--mut2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">교체: ${B.map((p) => U.esc(p.name)).join(' · ') || '-'}</div>
-          <div style="font-size:10px;color:var(--mut)">${kind === 'tmatch' ? '못 뛴 선수는 다음 경기 컨디션 +15' : '친선전은 피로 누적 없음'}</div>`;
+            <span style="font-size:9px;color:var(--mut);line-height:1.3">${st.pick != null ? '<b style="color:var(--acc)">넣을 선수를 목록에서 탭</b>' : '자리 탭 → 선수 탭 · 자리끼리 = 맞바꿈<br>주황 테두리 = 포지션 다름'}</span></div>
+          <div style="font-size:9.5px;color:var(--mut2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">교체: ${B.map((p) => U.esc(p.name)).join(' · ') || '-'}</div>
+          <div style="font-size:9px;color:var(--mut)">${kind === 'tmatch' ? '못 뛴 선수 컨디션 +15' : ''}</div>`;
       }
       const title = kind === 'entry' ? '대회 엔트리' : kind === 'tmatch' ? `${ROUND_NAMES[tr.round]} 출전 명단` : '선수 선택';
       const subT = kind === 'entry' ? `월드컵 26명 중 ${N_ENTRY}명` : kind === 'tmatch' ? `엔트리 ${N_ENTRY}명 · 선발 5 + 교체 ${nSub}` : `26명 중 ${1 + N_FIELD + nSub}명 (선발 5 + 교체 ${nSub})`;
       const steps = kind === 'entry' ? ['국가', '엔트리', '대진'] : kind === 'friendly' ? ['국가', '상대', '전술', '선수'] : null;
       const nextLbl = kind === 'entry' ? '대회 시작 →' : '경기 시작';
       this.set(`<div class="scr">
-        <div class="hdr"><button class="back" data-a="back" aria-label="뒤로">${IC.back}</button><h2>${title}</h2><span style="font-size:12px;color:var(--mut)">${subT}</span>
+        <div class="hdr"><button class="back" data-a="back" aria-label="뒤로">${IC.back}</button><h2>${title}</h2><span style="font-size:11px;color:var(--mut)">${subT}</span>
         ${steps ? `<div class="steps">${steps.map((s, i) => `<span class="${i === (kind === 'entry' ? 1 : 3) ? 'on' : ''}">${i + 1} ${s}</span>`).join('')}</div>` : ''}</div>
         <div style="flex:1;display:flex;gap:12px;min-height:0">
           <div style="flex:1;display:flex;flex-direction:column;gap:6px;min-width:0">
             <div class="tabs">${['ALL', 'GK', 'DF', 'MF', 'FW'].map((f) => `<button data-a="flt" data-v="${f}" class="${st.filter === f ? 'on' : ''}">${f === 'ALL' ? '전체' : f} ${f === 'ALL' ? infos.length : posCnt(f)}</button>`).join('')}
               <button data-a="srt" style="margin-left:auto">${st.sort === 'pos' ? '포지션순' : st.sort === 'fit' ? '적합도순' : '종합순'} ⇅</button></div>
             <div class="scroll" style="flex:1;min-height:0;display:flex;flex-direction:column;gap:1px;padding-right:4px">${rows}</div>
-            <div style="font-size:10px;color:var(--mut)">탭: ${kind === 'entry' ? '선택 ↔ 해제' : kind === 'tmatch' ? '선발 ↔ 교체' : '선발 → 교체 → 해제'}${showFit ? ` · 테두리 능력치 = ${st.style} 핵심 · 초록 숫자 = 전술 적합도` : ''} · 오른쪽 = 종합 · i: 상세</div>
+            <div style="font-size:9px;color:var(--mut)">탭: ${kind === 'entry' ? '선택 ↔ 해제' : kind === 'tmatch' ? '선발 ↔ 교체' : '선발 → 교체 → 해제'} · 노란 특성 탭 = 설명 · 능력치 = ${showFit ? st.style : '포지션'} 핵심${showFit ? ' · 초록 = 적합도' : ''} · 오른쪽 = 종합</div>
           </div>
           <div class="card side" style="width:268px;gap:6px;padding:10px 12px">${side}
             <div style="display:flex;gap:6px;margin-top:auto"><button class="btn sm" data-a="auto" style="flex:1">자동 선발</button><button class="btn pri sm" data-a="next" style="flex:1.4" ${valid() ? '' : 'disabled'}>${nextLbl}</button></div>
@@ -366,6 +388,7 @@ const App = {
           draw();
         },
         info: (d) => this.pinfo(code, +d.i, cond),
+        trait: (d, el) => this.popTip(el, d.t, TRAITS[d.t] || ''),
         flt: (d) => { st.filter = d.v; draw(); },
         srt: () => { st.sort = st.sort === 'ovr' ? (kind === 'entry' ? 'pos' : 'fit') : st.sort === 'fit' ? 'pos' : 'ovr'; draw(); },
         auto: () => { autoPick(); st.selKey = key; st.slots = null; st.pick = null; syncSlots(); draw(); },
@@ -405,11 +428,11 @@ const App = {
     const wf = p.foot === 'B' ? '' : ` · 약발 <span style="color:var(--gold);letter-spacing:1px">${'★'.repeat(p.wf)}${'☆'.repeat(5 - p.wf)}</span>`;
     const d = document.createElement('div'); d.className = 'dim'; d.style.zIndex = 30;
     d.innerHTML = `<div class="modal">
-      <div style="display:flex;align-items:center;gap:10px">${posChip(p.pos)}<div style="flex:1"><div class="disp" style="font-size:24px;line-height:1.1">${U.esc(p.name)}</div><div style="font-size:12px;color:var(--mut2)">${footLabel(p)}${wf}${cond ? ` · 컨디션 <b style="color:${condColor(cond[idx])}">${cond[idx]}%</b>` : ''}</div></div>
-      <div style="text-align:center"><div class="lbl">종합</div><div class="disp" style="font-size:30px;color:var(--acc);line-height:1">${p.ovr}</div></div></div>
+      <div style="display:flex;align-items:center;gap:10px">${posChip(p.pos)}<div style="flex:1"><div class="disp" style="font-size:21.5px;line-height:1.1">${U.esc(p.name)}</div><div style="font-size:11px;color:var(--mut2)">${footLabel(p)}${wf}${cond ? ` · 컨디션 <b style="color:${condColor(cond[idx])}">${cond[idx]}%</b>` : ''}</div></div>
+      <div style="text-align:center"><div class="lbl">종합</div><div class="disp" style="font-size:27px;color:var(--acc);line-height:1">${p.ovr}</div></div></div>
       <div class="sgrid">${keys.map((k) => `<div><span>${STAT_NAMES[k]}</span><div class="statbar"><i style="width:${p.stats[k]}%;background:${p.stats[k] >= 80 ? '#C8F04A' : p.stats[k] >= 65 ? '#9BD06A' : '#6E8A7C'}"></i></div><b>${p.stats[k]}</b></div>`).join('')}</div>
-      <div class="scroll" style="display:flex;flex-direction:column;gap:6px;max-height:120px">${p.traits.map((t) => `<div class="trait"><b>${U.esc(t)}</b>${U.esc(TRAITS[t] || '')}</div>`).join('') || '<div style="font-size:12px;color:var(--mut)">특성 없음</div>'}</div>
-      <div style="display:flex;align-items:center;gap:8px"><span style="flex:1;font-size:10px;color:var(--mut)">능력치·특성은 자체 추정치${p.footUnsure ? ' · 주발 정보는 확실하지 않음' : ''}</span><button class="btn sm" data-a="pi.close">닫기</button></div></div>`;
+      <div class="scroll" style="display:flex;flex-direction:column;gap:6px;max-height:120px">${p.traits.map((t) => `<div class="trait"><b>${U.esc(t)}</b>${U.esc(TRAITS[t] || '')}</div>`).join('') || '<div style="font-size:11px;color:var(--mut)">특성 없음</div>'}</div>
+      <div style="display:flex;align-items:center;gap:8px"><span style="flex:1;font-size:9px;color:var(--mut)">능력치·특성은 자체 추정치${p.footUnsure ? ' · 주발 정보는 확실하지 않음' : ''}</span><button class="btn sm" data-a="pi.close">닫기</button></div></div>`;
     this.stage.appendChild(d);
     this.A['pi.close'] = () => d.remove();
   },
@@ -438,11 +461,11 @@ const App = {
       const fit = fitOf(st.formation, st.style);
       const S = STYLES[st.style], need = formCounts(st.formation);
       const best = Object.keys(STYLES).map((s) => [s, fitOf(st.formation, s)]).sort((a, b) => b[1] - a[1])[0];
-      const vs = opp ? `<div style="padding:7px 8px;border-radius:9px;background:var(--card2);display:flex;align-items:center;gap:8px">${flag(code, 26, 20)}<b style="font-size:12px">vs</b>${flag(opp, 26, 20)}<div style="font-size:11.5px"><b>${TEAMS[opp].name}</b><br><span style="color:var(--mut)">난이도 ${lvl} ${LV_NAME[lvl]}${kind === 'tmatch' ? ' · ' + ROUND_NAMES[tr.round] : ''}</span></div></div>`
-        : `<div style="padding:7px 8px;border-radius:9px;background:var(--card2);display:flex;align-items:center;gap:8px">${flag(code, 26, 20)}<div style="font-size:11.5px"><b>${TEAMS[code].name}</b> · 토너먼트<br><span style="color:var(--mut)">난이도 ${lvl} ${LV_NAME[lvl]} · ${st.tourType === 'challenge' ? '도전' : '일반'}</span></div></div>`;
+      const vs = opp ? `<div style="padding:7px 8px;border-radius:9px;background:var(--card2);display:flex;align-items:center;gap:8px">${flag(code, 26, 20)}<b style="font-size:11px">vs</b>${flag(opp, 26, 20)}<div style="font-size:10.5px"><b>${TEAMS[opp].name}</b><br><span style="color:var(--mut)">난이도 ${lvl} ${LV_NAME[lvl]}${kind === 'tmatch' ? ' · ' + ROUND_NAMES[tr.round] : ''}</span></div></div>`
+        : `<div style="padding:7px 8px;border-radius:9px;background:var(--card2);display:flex;align-items:center;gap:8px">${flag(code, 26, 20)}<div style="font-size:10.5px"><b>${TEAMS[code].name}</b> · 토너먼트<br><span style="color:var(--mut)">난이도 ${lvl} ${LV_NAME[lvl]} · ${st.tourType === 'challenge' ? '도전' : '일반'}</span></div></div>`;
       const nextLbl = kind === 'entry' ? '엔트리 고르기' : kind === 'tmatch' ? '출전 명단' : '선수 고르기';
       this.set(`<div class="scr">
-        <div class="hdr"><button class="back" data-a="back" aria-label="뒤로">${IC.back}</button><h2>전술</h2><span style="font-size:12px;color:var(--mut)">먼저 전술을 고르면 다음 화면에서 선수별 적합도를 보여줘요</span>
+        <div class="hdr"><button class="back" data-a="back" aria-label="뒤로">${IC.back}</button><h2>전술</h2>
         ${steps ? `<div class="steps">${steps.map((s, i) => `<span class="${i === (kind === 'entry' ? 1 : 2) ? 'on' : ''}">${i + 1} ${s}</span>`).join('')}</div>` : ''}</div>
         <div style="flex:1;display:flex;gap:12px;min-height:0">
           <div style="flex:1;display:flex;flex-direction:column;gap:6px;min-width:0">
@@ -450,14 +473,14 @@ const App = {
             <div class="forms f5">${Object.keys(FORMATIONS).map((f) => `<button class="form ${st.formation === f ? 'on' : ''}" data-a="form" data-v="${f}">${formSvg(f)}<b>${f}</b><span>${FORMATIONS[f].label}</span></button>`).join('')}</div>
             <div class="lbl">팀 스타일</div>
             <div class="styles s2">${Object.keys(STYLES).map((s) => `<button class="sty ${st.style === s ? 'on' : ''}" data-a="sty" data-v="${s}"><b>${s}</b><span>${STYLE_KEY_TXT[STYLES[s].key]}</span></button>`).join('')}</div>
-            <div style="font-size:11.5px;color:var(--mut2);line-height:1.45"><b style="color:var(--tx)">${st.style}</b> · ${S.desc}</div>
+            <div style="font-size:10.5px;color:var(--mut2);line-height:1.45"><b style="color:var(--tx)">${st.style}</b> · ${S.desc}</div>
           </div>
           <div class="card side" style="width:236px;gap:7px">
             <div class="lbl">전술 적합도 <span style="text-transform:none;letter-spacing:0;font-weight:500">(자동 선발 기준)</span></div>
             <div class="disp fit">${fit}%</div>
-            <div style="font-size:11px;color:var(--mut2);line-height:1.5">${STYLE_KEY_TXT[S.key]} 좋은 선수가 많을수록 유리<br>${st.formation}: DF ${need.DF}${need.MF ? ' · MF ' + need.MF : ''} · FW ${need.FW} <span style="color:var(--mut)">(빈자리는 MF가 메움)</span>${best[0] !== st.style ? `<br>이 포메이션엔 <b style="color:var(--acc)">${best[0]}</b> ${best[1]}%가 가장 잘 맞음` : ''}</div>
+            <div style="font-size:10px;color:var(--mut2);line-height:1.5">${STYLE_KEY_TXT[S.key]} 좋은 선수가 많을수록 유리<br>${st.formation}: DF ${need.DF}${need.MF ? ' · MF ' + need.MF : ''} · FW ${need.FW} <span style="color:var(--mut)">(빈자리는 MF가 메움)</span>${best[0] !== st.style ? `<br>이 포메이션엔 <b style="color:var(--acc)">${best[0]}</b> ${best[1]}%가 가장 잘 맞음` : ''}</div>
             ${vs}
-            ${mgrMode ? `<div class="lbl">세부 지시</div>${planSeg('plan', st.passLen, st.shotFreq)}` : '<div style="font-size:10.5px;color:var(--mut)">경기 중에도 일시정지 메뉴에서 바꿀 수 있어요</div>'}
+            ${mgrMode ? `<div class="lbl">세부 지시</div>${planSeg('plan', st.passLen, st.shotFreq)}` : ''}
             <button class="btn pri" data-a="next" style="margin-top:auto;height:44px">${nextLbl} →</button>
           </div>
         </div></div>`, {
@@ -495,6 +518,7 @@ const App = {
       ],
     });
     this.used = c.starters.concat(c.subs);
+    this.mStart = performance.now(); this.ptab = 'sub';
     this.scene = 'match'; this.speed = 1;
     this.cv.style.display = 'block';
     this.buildHud();
@@ -502,7 +526,8 @@ const App = {
   },
   buildHud() {
     const m = this.match, mgr = m.auto, T0 = m.teams[0], T1 = m.teams[1];
-    this.ren.setView(mgr ? 12.4 : 15, mgr ? 22 : 92, mgr ? 80 : 54);
+    const fold = mgr && this.mgrFold; // 감독 패널 접으면 경기장을 직접 플레이처럼 크게
+    this.ren.setView(mgr && !fold ? 12.4 : 15, mgr && !fold ? 22 : 92, mgr && !fold ? 80 : 54);
     const spd = `<div class="seg" style="width:92px;flex:none"><button data-a="m.spd" data-v="1" class="${this.speed === 1 ? 'on' : ''}">1x</button><button data-a="m.spd" data-v="2" class="${this.speed === 2 ? 'on' : ''}">2x</button></div>`;
     let h = `<div class="topbar">
       <button class="hb" data-a="m.panel">${IC.clip}전술·교체</button>
@@ -510,21 +535,28 @@ const App = {
       ${mgr ? spd : ''}
       <button class="hb" data-a="m.auto" aria-pressed="${m.auto}" title="끄면 직접 플레이, 켜면 감독 모드(자동)">감독 모드 <span class="tog ${m.auto ? 'on' : ''}"><i></i></span></button>
     </div>`;
-    if (mgr) {
+    if (fold) h += '<button class="mgrtab" data-a="m.fold">감독 패널</button>';
+    else if (mgr) {
       h += `<div class="mgr">
+        <button class="fold" data-a="m.fold">접기 ›</button>
         <div class="lbl">팀 지시 · 재사용 15초</div>
         <div class="orders">${Object.keys(ORDERS).map((k) => `<button data-a="m.ord" data-v="${k}" id="o-${k}">${ORDERS[k]}<i></i></button>`).join('')}</div>
-        <div style="display:flex;align-items:center;gap:6px"><div style="flex:1;min-width:0;font-size:12.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" id="m-tac"></div><button class="btn sm" data-a="m.panel" style="height:26px">전술 변경</button></div>
+        <div style="display:flex;align-items:center;gap:6px"><div style="flex:1;min-width:0;font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" id="m-tac"></div><button class="btn sm" data-a="m.panel" style="height:26px">전술 변경</button></div>
         <div id="m-plan">${planSeg('m.plan', T0.passLen, T0.shotFreq)}</div>
         <div class="lbl">경기 체력 · 탭하면 교체</div>
         <div id="m-st" style="display:flex;flex-direction:column;gap:2px"></div>
-        <div id="m-sub" style="font-size:11px;color:var(--mut2);margin-top:auto;line-height:1.4"></div>
+        <div id="m-sub" style="font-size:10px;color:var(--mut2);margin-top:auto;line-height:1.4"></div>
       </div>`;
     } else {
       if (coarse()) {
         h += `<div class="ctl" id="ctl"><div class="jzone" id="jz"></div><div class="joy" id="joy" style="left:80px;top:270px"><i></i></div>
           <button class="abtn run" id="b-run">달리기</button><button class="abtn pass" id="b-pass">패스</button><button class="abtn shoot" id="b-shoot">슛</button></div>`;
-      } else h += '<div class="keys"><b>방향키</b> 이동 · <b>S</b> 패스/전환 · <b>D</b> 슛(바로)/태클 · <b>E</b> 달리기 · 키퍼: <b>S</b> 짧게 <b>D</b> 길게 · <b>Esc</b> 일시정지</div>';
+      } else if (performance.now() - (this.mStart || 0) < 30000) {
+        // 조작법 안내는 경기 시작 후 30초만
+        h += '<div class="keys"><b>방향키</b> 이동 · <b>S</b> 패스/전환 · <b>D</b> 슛/태클 · <b>E</b> 달리기 · <b>Esc</b> 일시정지</div>';
+        clearTimeout(this.keysTm);
+        this.keysTm = setTimeout(() => { const k = $('.keys', this.hud); if (k && this.scene === 'match') { k.classList.add('fade'); setTimeout(() => k.remove(), 700); } }, 30000 - (performance.now() - (this.mStart || 0)));
+      }
       h += `<div class="stam" id="h-stam" style="${coarse() ? '' : 'left:auto;right:12px;transform:none'}">경기 체력 <span class="bar"><i></i></span><span id="h-stv"></span></div>`;
     }
     this.hud.innerHTML = h;
@@ -533,7 +565,8 @@ const App = {
       'm.auto': () => { m.setAuto(!m.auto); this.speed = 1; Input.reset(); this.buildHud(); this.toast(m.auto ? '감독 모드 · 팀 지시와 전술로 운영' : '직접 플레이 · 공 가까운 선수를 조작', 1400); },
       'm.spd': (d) => { this.speed = +d.v; this.hud.querySelectorAll('[data-a="m.spd"]').forEach((b) => b.classList.toggle('on', +b.dataset.v === this.speed)); },
       'm.ord': (d) => { if (m.issueOrder(m.teams[0], d.v)) this.toast(ORDERS[d.v] + ' 지시', 1200); else this.toast('재사용 대기 중', 1000); },
-      'm.sub': () => this.openPanel('pause'),
+      'm.sub': () => { this.ptab = 'sub'; this.openPanel('pause'); },
+      'm.fold': () => { this.mgrFold = !this.mgrFold; this.buildHud(); },
       'm.plan': (d) => { m.setPlan(0, d.k, d.v); const el = $('#m-plan', this.hud); if (el) el.innerHTML = planSeg('m.plan', m.teams[0].passLen, m.teams[0].shotFreq); },
     });
     if (!mgr && coarse()) Input.bindTouch(this.hud);
@@ -589,19 +622,19 @@ const App = {
       else if (e.type === 'save') { const g = m.gk(m.teams[e.team]); if (g) this.ren.addFx({ kind: 'text', text: '선방!', x: g.x, y: g.y, color: e.team === 0 ? '#C8F04A' : '#FF9F43' }, now); }
       else if (e.type === 'post') this.ren.addFx({ kind: 'text', text: '골대!', x: m.ball.x, y: m.ball.y, color: '#F5C542' }, now);
       else if (e.type === 'tackle' && e.ok) this.ren.addFx({ kind: 'burst', x: e.x, y: e.y, dur: 350, color: e.team === 0 ? '#C8F04A' : '#FF9F43' }, now);
-      else if (e.type === 'sub') this.toast(`${m.teams[e.team].name} 교체: ${e.out} → ${e.in}`, 1800);
-      else if (e.type === 'order' && e.team === 1) this.toast(`${m.teams[1].name} 지시: ${ORDERS[e.id]}`, 1500);
+      else if (e.type === 'sub' && e.team === 0) this.toast(`교체: ${e.out} → ${e.in}`, 1400);
       else if (e.type === 'chip') this.ren.addFx({ kind: 'text', text: '칩슛!', x: e.x, y: e.y, color: '#F5C542', dur: 900 }, now);
       else if (e.type === 'oneshot') this.ren.addFx({ kind: 'text', text: '1:1', x: e.x, y: e.y, color: '#F5C542', dur: 700 }, now);
       else if (e.type === 'onetouch') this.ren.addFx({ kind: 'text', text: '원터치!', x: e.x, y: e.y, color: '#C8F04A', dur: 600 }, now);
       else if (e.type === 'foul') {
         const T = m.teams[e.team];
         this.ren.addFx({ kind: 'text', text: '반칙', x: e.x, y: e.y, color: '#FF6B6B', dur: 900 }, now);
-        const pen = e.pen === 'pk' ? ' → 페널티킥!' : e.pen === 'pk2' ? ' → 제2 페널티킥 (10m)!' : e.n === 5 ? ' · 다음 반칙부터 제2 페널티킥' : '';
-        const kick = e.pen && e.team === 1 && !m.auto ? ' · D(슛)로 차세요' : '';
-        this.toast(`${T.name} 반칙 (팀 파울 ${e.n})${pen}${kick}`, e.pen ? 2600 : 1600);
+        // 알림은 중요한 것만: 페널티킥, 팀 파울 5개 경고
+        const pen = e.pen === 'pk' ? '페널티킥!' : e.pen === 'pk2' ? '제2 페널티킥 (10m)!' : e.n === 5 ? `${T.name} 팀 파울 5 · 다음부터 제2 PK` : '';
+        const kick = e.pen && e.team === 1 && !m.auto ? ' · D(슛)로 차기' : '';
+        if (pen) this.toast(pen + kick, e.pen ? 2200 : 1500);
         this.updHud();
-      } else if (e.type === 'gkdrop') this.toast('4초가 지나 골키퍼가 공을 내려놨어요 · 상대가 뺏으러 와요', 1800);
+      } else if (e.type === 'gkdrop') this.toast('4초 지나 골키퍼가 공을 내려놨어요', 1400);
     }
   },
   onGoal(g) {
@@ -623,9 +656,9 @@ const App = {
         <div class="ban ${gold ? 'gold' : ''}">${flag(T.code, 40, 30)}<div><div class="nm disp">${U.esc(g.scorer)}</div><div class="meta">${g.label}${g.assist ? ' · 도움 ' + U.esc(g.assist) : ''}</div><div class="cnt">${T.name} ${g.nth}번째 골</div></div></div>
         <div class="skip">탭하면 넘기기</div></div>`;
     } else if (mine && g.own) {
-      h = `<div class="goal" data-a="g.skip"><div class="big disp" style="font-size:60px">자책골!</div><div class="ban">${flag(m.teams[1].code, 32, 24)}<div><div class="nm disp" style="font-size:18px">${U.esc(g.scorer)}</div><div class="meta">${g.label}</div></div></div></div>`;
+      h = `<div class="goal" data-a="g.skip"><div class="big disp" style="font-size:54px">자책골!</div><div class="ban">${flag(m.teams[1].code, 32, 24)}<div><div class="nm disp" style="font-size:16px">${U.esc(g.scorer)}</div><div class="meta">${g.label}</div></div></div></div>`;
     } else {
-      h = `<div class="goal opp" data-a="g.skip"><div class="big disp">${g.own ? '자책골' : '실점'}</div><div class="ban">${flag(g.own ? m.teams[0].code : T.code, 32, 24)}<div><div class="nm disp" style="font-size:18px">${U.esc(g.scorer)}</div><div class="meta">${g.label}${g.assist ? ' · 도움 ' + U.esc(g.assist) : ''}</div></div></div></div>`;
+      h = `<div class="goal opp" data-a="g.skip"><div class="big disp">${g.own ? '자책골' : '실점'}</div><div class="ban">${flag(g.own ? m.teams[0].code : T.code, 32, 24)}<div><div class="nm disp" style="font-size:16px">${U.esc(g.scorer)}</div><div class="meta">${g.label}${g.assist ? ' · 도움 ' + U.esc(g.assist) : ''}</div></div></div></div>`;
     }
     this.ov.innerHTML = h;
     if (mine && !g.own) {
@@ -659,51 +692,60 @@ const App = {
   },
   drawPanel() {
     const m = this.match, t = m.teams[0], kind = this.pk;
+    const tab = this.ptab || (this.ptab = 'sub');
     const stOf = (idx) => Math.round(t.stam[idx] != null ? t.stam[idx] : (t.cond[idx] != null ? t.cond[idx] : 100));
-    const outs = t.subs.map((s) => s.out), ins = t.subs.map((s) => s.in);
+    const ins = t.subs.map((s) => s.in);
     const fitOrd = [t.players.find((p) => p.isGK)].concat(t.players.filter((p) => !p.isGK).sort((a, b) => a.slot - b.slot)).filter(Boolean).map((p) => p.idx);
     const fit = teamFit(t.code, fitOrd, t.formation, t.style, true);
-    // 미니 경기장: 교체·자리 예약까지 반영한 '다음 배치' (골키퍼 왼쪽, 공격 방향 →). 칩 아래 줄 = 체력
-    const FS = FORMATIONS[t.formation].slots;
-    const P = this.planOf(t);
-    const on = P.map((p) => {
-      const v = Math.round(p.stam), sel = this.psel === p.idx;
-      let x = 44, y = 50, role = 'GK';
-      if (!p.isGK) { const f = FS[p.slot] || [.3, .6, .5], xf = (f[0] + f[1]) / 2; x = U.clamp(112 + (xf - 0.28) / 0.4 * 180, 112, 288); y = 10 + f[2] * 80; role = slotRole(t.formation, p.slot); }
-      const moved = p.kind === 'on' && t.pend && t.pend[p.idx] != null;
-      const cls = ['pchip', 'p2', p.isGK ? 'gkc' : '', sel ? 'on' : '', !p.isGK && p.info.pos !== role ? 'mis' : '', p.kind === 'in' ? 'inc' : ''].join(' ');
-      return `<button class="${cls}" data-a="p.on" data-i="${p.idx}" style="left:${x.toFixed(0)}px;top:${y.toFixed(0)}%"><i>${role}</i>${U.esc(p.info.name)}${p.kind === 'in' ? '↑' : moved ? '↔' : ''}<s style="width:${v}%;background:${stamColor(v)}"></s></button>`;
-    }).join('');
-    const pHint = this.psel != null ? '<b style="color:var(--acc)">다른 선수 탭 = 자리 바꿈 · 교체 명단 탭 = 교체</b>' : '선수 탭 → 선수 = 자리 바꿈 / 교체 명단 = 교체';
-    const bench = t.bench.map((i) => {
-      const p = playerInfo(t.code, i), v = stOf(i), r = ins.includes(i);
-      const ok = this.psel != null && !r && playerInfo(t.code, this.psel).isGK === p.isGK;
-      return `<div class="srow" data-a="p.bench" data-i="${i}" style="height:21px;${ok ? 'outline:1.5px dashed #7FD3FF' : ''}${r ? ';opacity:.5' : ''}">${posChip(p.pos)}<b>${U.esc(p.name)}${r ? ' ↑' : ''}</b><span class="bar"><i style="width:${v}%;background:${stamColor(v)}"></i></span><span class="pc">${v}%</span></div>`;
-    }).join('');
-    const resv = t.subs.map((s, k) => `<span style="display:inline-flex;align-items:center;gap:4px;margin-right:6px">${U.esc(playerInfo(t.code, s.out).name)} → ${U.esc(playerInfo(t.code, s.in).name)} <button class="chip" data-a="p.cancel" data-v="${k}">취소</button></span>`).join('');
+    let body;
+    if (tab === 'tac') {
+      body = `<div style="flex:1;display:flex;flex-direction:column;gap:8px;min-height:0">
+          <div class="lbl">포메이션</div>
+          <div class="forms f5">${Object.keys(FORMATIONS).map((f) => `<button class="form ${t.formation === f ? 'on' : ''}" data-a="p.form" data-v="${f}">${formSvg(f)}<b>${f}</b><span>${FORMATIONS[f].label}</span></button>`).join('')}</div>
+          <div class="lbl">팀 스타일</div>
+          <div class="seg" style="flex-wrap:wrap">${Object.keys(STYLES).map((x) => `<button data-a="p.sty" data-v="${x}" class="${t.style === x ? 'on' : ''}" style="flex:1 0 22%;font-size:10.5px;padding:0 2px">${x}</button>`).join('')}</div>
+          ${m.auto || m.mode === 'manager' ? `<div class="plans">${planSeg('p.plan', t.passLen, t.shotFreq)}</div>` : ''}
+          <div style="display:flex;align-items:center;gap:10px;padding:5px 10px;border-radius:9px;background:var(--card)"><span class="lbl">적합도</span><b class="disp" style="font-size:18px;color:var(--acc)">${fit}%</b><span style="font-size:9.5px;color:var(--mut);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${STYLES[t.style].desc}</span></div>
+        </div>`;
+    } else {
+      // 미니 경기장(크게): 교체·자리 예약까지 반영한 '다음 배치'. 칩 아래 줄 = 체력
+      const FS = FORMATIONS[t.formation].slots;
+      const on = this.planOf(t).map((p) => {
+        const v = Math.round(p.stam), sel = this.psel === p.idx;
+        let x = 52, y = 50, role = 'GK';
+        if (!p.isGK) { const f = FS[p.slot] || [.3, .6, .5], xf = (f[0] + f[1]) / 2; x = U.clamp(160 + (xf - 0.28) / 0.4 * 250, 160, 400); y = 12 + f[2] * 76; role = slotRole(t.formation, p.slot); }
+        const moved = p.kind === 'on' && t.pend && t.pend[p.idx] != null;
+        const cls = ['pchip', 'p2', 'p3', p.isGK ? 'gkc' : '', sel ? 'on' : '', !p.isGK && p.info.pos !== role ? 'mis' : '', p.kind === 'in' ? 'inc' : ''].join(' ');
+        return `<button class="${cls}" data-a="p.on" data-i="${p.idx}" style="left:${x.toFixed(0)}px;top:${y.toFixed(0)}%"><i>${role}</i>${U.esc(p.info.name)}${p.kind === 'in' ? '↑' : moved ? '↔' : ''}<em>${v}%</em><s style="width:${v}%;background:${stamColor(v)}"></s></button>`;
+      }).join('');
+      const bench = t.bench.map((i) => {
+        const p = playerInfo(t.code, i), v = stOf(i), r = ins.includes(i);
+        const ok = this.psel != null && !r && playerInfo(t.code, this.psel).isGK === p.isGK;
+        return `<div class="srow" data-a="p.bench" data-i="${i}" style="height:24px;${ok ? 'outline:1.5px dashed #7FD3FF' : ''}${r ? ';opacity:.5' : ''}">${posChip(p.pos)}<b>${U.esc(p.name)}${r ? ' ↑' : ''}</b><span class="bar"><i style="width:${v}%;background:${stamColor(v)}"></i></span><span class="pc">${v}%</span></div>`;
+      }).join('');
+      const resv = t.subs.map((x, k) => `<span style="display:inline-flex;align-items:center;gap:4px;margin-right:6px">${U.esc(playerInfo(t.code, x.out).name)} → ${U.esc(playerInfo(t.code, x.in).name)} <button class="chip" data-a="p.cancel" data-v="${k}">취소</button></span>`).join('');
+      const hint = this.psel != null ? '<b style="color:var(--acc)">다른 선수 = 자리 바꿈 · 교체 명단 = 교체</b>' : '선수를 탭해서 고르세요';
+      body = `<div style="flex:1;display:flex;gap:12px;min-height:0">
+          <div style="flex:1;display:flex;flex-direction:column;gap:5px;min-width:0">
+            <div style="display:flex;align-items:baseline;gap:8px"><span class="lbl">다음 배치 · 공격 →</span><span style="font-size:10px;color:var(--mut)">${hint}</span></div>
+            <div class="mpitch huge">${on}</div>
+          </div>
+          <div style="width:262px;display:flex;flex-direction:column;gap:3px">
+            <div class="lbl">교체 명단 ${t.bench.length}명</div>${bench}
+            <div style="font-size:10px;color:var(--mut2);margin-top:auto;line-height:1.45">${t.subs.length ? `<b style="color:var(--acc)">교체 예약 ${t.subs.length}건</b> · ${kind === 'half' ? '후반 시작 때' : '공이 나가거나 골이 나면'} 적용<br>${resv}` : '골키퍼는 골키퍼끼리 · 횟수 무제한'}</div>
+          </div>
+        </div>`;
+    }
     const d = document.createElement('div'); d.className = 'dim';
     d.innerHTML = `<div class="panel">
-      <div style="display:flex;align-items:center;gap:10px"><b class="disp" style="font-size:20px">${kind === 'half' ? '하프타임' : '일시정지'}</b><span style="font-size:13px;color:var(--mut2)">${m.teams[0].name} ${m.score[0]} : ${m.score[1]} ${m.teams[1].name} · ${kind === 'half' ? '전반 종료' : m.timeLabel()}</span>
+      <div style="display:flex;align-items:center;gap:10px"><b class="disp" style="font-size:18px">${kind === 'half' ? '하프타임' : '일시정지'}</b><span style="font-size:11px;color:var(--mut2)">${m.score[0]} : ${m.score[1]} · ${kind === 'half' ? '전반 종료' : m.timeLabel()}</span>
+        <div class="seg ptabs"><button data-a="p.tab" data-v="sub" class="${tab === 'sub' ? 'on' : ''}">교체·자리</button><button data-a="p.tab" data-v="tac" class="${tab === 'tac' ? 'on' : ''}">전술</button></div>
         <button class="btn sm" data-a="p.quit" style="margin-left:auto">나가기</button><button class="btn pri sm" data-a="p.resume">${kind === 'half' ? '후반 시작' : '경기 재개'}</button></div>
-      <div style="flex:1;display:flex;gap:14px;min-height:0">
-        <div style="flex:1;display:flex;flex-direction:column;gap:7px">
-          <div class="lbl">포메이션</div>
-          <div class="forms f5">${Object.keys(FORMATIONS).map((f) => `<button class="form ${t.formation === f ? 'on' : ''}" data-a="p.form" data-v="${f}" style="padding:4px">${formSvg(f)}<b style="font-size:12.5px">${f}</b></button>`).join('')}</div>
-          <div class="lbl">팀 스타일</div>
-          <div class="seg" style="flex-wrap:wrap">${Object.keys(STYLES).map((s) => `<button data-a="p.sty" data-v="${s}" class="${t.style === s ? 'on' : ''}" style="flex:1 0 22%;font-size:11.5px;padding:0 2px">${s}</button>`).join('')}</div>
-          ${m.auto || m.mode === 'manager' ? `<div class="plans">${planSeg('p.plan', t.passLen, t.shotFreq)}</div>` : ''}
-          <div style="display:flex;align-items:center;gap:10px;padding:5px 10px;border-radius:9px;background:var(--card)"><span class="lbl">경기 중 5명 적합도</span><b class="disp" style="font-size:20px;color:var(--acc)">${fit}%</b><span style="font-size:10.5px;color:var(--mut);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${STYLES[t.style].desc}</span></div>
-        </div>
-        <div style="width:330px;display:flex;flex-direction:column;gap:4px">
-          <div style="display:flex;align-items:baseline;gap:6px"><span class="lbl" style="flex:none">다음 배치 · 공격 →</span><span style="font-size:10px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${pHint}</span></div>
-          <div class="mpitch big">${on}</div>
-          <div class="lbl" style="margin-top:2px">교체 ${t.bench.length}명 · 횟수 무제한 · 골키퍼는 골키퍼끼리</div>${bench}
-          ${t.subs.length ? `<div style="font-size:11px;color:var(--mut2);margin-top:auto;line-height:1.45"><b style="color:var(--acc)">교체 예약 ${t.subs.length}건</b> · ${kind === 'half' ? '후반 시작 때' : '공이 나가거나 골이 나면'} 적용 · 파란 점선 = 들어올 선수<br>${resv}</div>` : ''}
-        </div>
-      </div></div>`;
+      ${body}</div>`;
     const old = $('.dim', this.ov); if (old) old.remove();
     this.ov.appendChild(d);
     Object.assign(this.A, {
+      'p.tab': (x) => { this.ptab = x.v; this.psel = null; this.drawPanel(); },
       'p.form': (x) => { m.setTactic(0, x.v, null); this.psel = null; this.drawPanel(); },
       'p.sty': (x) => { m.setTactic(0, null, x.v); this.drawPanel(); },
       'p.plan': (x) => { m.setPlan(0, x.k, x.v); this.drawPanel(); },
@@ -744,7 +786,7 @@ const App = {
         if (kind === 'half') m.secondHalf();
         this.updHud();
       },
-      'p.quit': () => this.confirm(this.mc.tour ? '경기를 그만두고 메인으로 갈까요?<br><span style="font-size:12px;color:var(--mut2)">토너먼트는 이 경기 전 상태로 저장돼 있어요.</span>' : '경기를 그만두고 메인으로 갈까요?', () => this.main()),
+      'p.quit': () => this.confirm(this.mc.tour ? '경기를 그만두고 메인으로 갈까요?<br><span style="font-size:11px;color:var(--mut2)">토너먼트는 이 경기 전 상태로 저장돼 있어요.</span>' : '경기를 그만두고 메인으로 갈까요?', () => this.main()),
     });
   },
   // 교체·자리 예약을 반영한 다음 배치: [{idx, info, isGK, stam, slot, kind: 'on' | 'in'}]
@@ -786,12 +828,12 @@ const App = {
     const draw = () => {
       const rows = def.map((p) => {
         const n = order.indexOf(p.idx);
-        return `<div class="orow ${n >= 0 ? 'on' : ''}" data-a="k.tap" data-i="${p.idx}"><span class="no">${n >= 0 ? n + 1 : ''}</span>${posChip(p.pos)}<b>${U.esc(p.name)}</b><span style="font-size:11px;color:var(--mut)">${footLabel(p)}</span><span style="font-size:12px;width:56px;text-align:right">슛 <b>${shoOf(p)}</b></span></div>`;
+        return `<div class="orow ${n >= 0 ? 'on' : ''}" data-a="k.tap" data-i="${p.idx}"><span class="no">${n >= 0 ? n + 1 : ''}</span>${posChip(p.pos)}<b>${U.esc(p.name)}</b><span style="font-size:10px;color:var(--mut)">${footLabel(p)}</span><span style="font-size:11px;width:56px;text-align:right">슛 <b>${shoOf(p)}</b></span></div>`;
       }).join('');
       const d = document.createElement('div'); d.className = 'dim';
       d.innerHTML = `<div class="modal" style="width:520px;max-height:376px;gap:7px">
-        <div style="display:flex;align-items:baseline;gap:10px"><b class="disp" style="font-size:22px">승부차기 키커 순서</b><span style="font-size:12px;color:var(--mut2)">${m.score[0]} : ${m.score[1]} 무승부</span></div>
-        <div style="font-size:11px;color:var(--mut2)">탭한 순서대로 1~3번 키커 · 3명씩 차고, 동점이면 서든데스(남은 선수부터) · 오른발은 왼쪽, 왼발은 오른쪽이 편해요</div>
+        <div style="display:flex;align-items:baseline;gap:10px"><b class="disp" style="font-size:20px">승부차기 키커 순서</b><span style="font-size:11px;color:var(--mut2)">${m.score[0]} : ${m.score[1]} 무승부</span></div>
+        <div style="font-size:10px;color:var(--mut2)">탭한 순서대로 1~3번 키커 · 3명씩 차고, 동점이면 서든데스(남은 선수부터) · 오른발은 왼쪽, 왼발은 오른쪽이 편해요</div>
         <div style="display:flex;flex-direction:column;gap:3px">${rows}</div>
         <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn sm" data-a="k.clear">초기화</button><button class="btn sm" data-a="k.auto">자동</button><button class="btn pri sm" data-a="k.go" ${order.length >= 3 ? '' : 'disabled'}>승부차기 시작</button></div></div>`;
       this.ov.innerHTML = ''; this.ov.appendChild(d);
@@ -819,7 +861,7 @@ const App = {
     this.sh.resize(this.rk);
     this.scene = 'pk';
     let h = '';
-    if (this.sh.o.user >= 0 && coarse()) h = '<div class="ctl" id="ctl"><div class="jzone" id="jz"></div><div class="joy" id="joy" style="left:80px;top:270px"><i></i></div><button class="abtn shoot" id="b-shoot" style="right:22px;bottom:24px;width:84px;height:84px;flex-direction:column;gap:1px"><span style="font-size:20px">슛</span><span style="font-size:9px">길게 눌러 세기</span></button></div>';
+    if (this.sh.o.user >= 0 && coarse()) h = '<div class="ctl" id="ctl"><div class="jzone" id="jz"></div><div class="joy" id="joy" style="left:80px;top:270px"><i></i></div><button class="abtn shoot" id="b-shoot" style="right:22px;bottom:24px;width:84px;height:84px;flex-direction:column;gap:1px"><span style="font-size:18px">슛</span><span style="font-size:9px">길게 눌러 세기</span></button></div>';
     else if (this.sh.o.user < 0) h = '<div class="keys">감독 모드 · 승부차기 자동 진행</div>';
     else h = '<div class="keys"><b>방향키</b> 조준 · <b>D</b> 길게 눌러 세기 · 수비 때 방향키+D 또는 클릭</div>';
     this.hud.innerHTML = h;
@@ -863,7 +905,7 @@ const App = {
       if (s.g) bits.push(s.g + '골'); if (s.a) bits.push(s.a + '도움');
       if (e.isGK) bits.push('선방 ' + s.sv); else { if (s.ps) bits.push('패스 ' + s.pok + '/' + s.ps); if (s.tk) bits.push('태클 ' + s.tk); }
       const isMom = mom && e === mom;
-      return `<div style="display:flex;align-items:center;gap:5px;height:19px">${posChip(e.pos)}<b style="min-width:0;max-width:92px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11.5px">${U.esc(e.name)}</b>${isMom ? '<span class="chip" style="background:var(--gold);color:#0F1A17;height:15px">MOM</span>' : ''}<span style="flex:1;font-size:10px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${bits.join(' · ')}</span><b style="width:26px;text-align:right;color:${rCol(e.r)}">${e.r.toFixed(1)}</b></div>`;
+      return `<div style="display:flex;align-items:center;gap:5px;height:19px">${posChip(e.pos)}<b style="min-width:0;max-width:92px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:10.5px">${U.esc(e.name)}</b>${isMom ? '<span class="chip" style="background:var(--gold);color:#0F1A17;height:15px">MOM</span>' : ''}<span style="flex:1;font-size:9px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${bits.join(' · ')}</span><b style="width:26px;text-align:right;color:${rCol(e.r)}">${e.r.toFixed(1)}</b></div>`;
     }).join('') || '<div style="color:var(--mut)">-</div>';
     const pt = m.stats.poss[0] + m.stats.poss[1] || 1;
     const p0 = Math.round(m.stats.poss[0] / pt * 100);
@@ -873,16 +915,16 @@ const App = {
     const mc = this.mc;
     this.set(`<div class="scr" style="align-items:center">
       <div class="lbl" style="margin-top:4px">${c.mode === 'manager' ? '감독 모드' : '직접 플레이'} · ${c.tour ? '토너먼트' : '친선전'} · 난이도 ${c.level}</div>
-      <div class="disp" style="font-size:24px;color:${won ? 'var(--acc)' : draw ? 'var(--tx)' : 'var(--warn)'}">${title}</div>
+      <div class="disp" style="font-size:21.5px;color:${won ? 'var(--acc)' : draw ? 'var(--tx)' : 'var(--warn)'}">${title}</div>
       <div class="res-score">
-        <div style="display:flex;flex-direction:column;align-items:center;gap:3px;width:190px">${flag(T0.code, 48, 36)}<b>${T0.name}</b><span style="font-size:10px;color:var(--mut2);text-align:center;line-height:1.3">${goalsLine(0)}</span></div>
-        <div style="text-align:center"><div class="disp n">${res.my} : ${res.op}</div>${res.pk ? `<div style="font-size:12px;color:var(--mut2)">승부차기 ${res.pk[0]} : ${res.pk[1]}</div>` : ''}</div>
-        <div style="display:flex;flex-direction:column;align-items:center;gap:3px;width:190px">${flag(T1.code, 48, 36)}<b>${T1.name}</b><span style="font-size:10px;color:var(--mut2);text-align:center;line-height:1.3">${goalsLine(1)}</span></div>
+        <div style="display:flex;flex-direction:column;align-items:center;gap:3px;width:190px">${flag(T0.code, 48, 36)}<b>${T0.name}</b><span style="font-size:9px;color:var(--mut2);text-align:center;line-height:1.3">${goalsLine(0)}</span></div>
+        <div style="text-align:center"><div class="disp n">${res.my} : ${res.op}</div>${res.pk ? `<div style="font-size:11px;color:var(--mut2)">승부차기 ${res.pk[0]} : ${res.pk[1]}</div>` : ''}</div>
+        <div style="display:flex;flex-direction:column;align-items:center;gap:3px;width:190px">${flag(T1.code, 48, 36)}<b>${T1.name}</b><span style="font-size:9px;color:var(--mut2);text-align:center;line-height:1.3">${goalsLine(1)}</span></div>
       </div>
       <div style="display:flex;gap:10px;width:100%;flex:1;min-height:0">
-        <div class="card scroll" style="flex:1;min-width:0;padding:6px 10px;font-size:12px;display:flex;flex-direction:column;gap:1px"><div class="lbl">선수 평점</div>${sc(0)}</div>
+        <div class="card scroll" style="flex:1;min-width:0;padding:6px 10px;font-size:11px;display:flex;flex-direction:column;gap:1px"><div class="lbl">선수 평점</div>${sc(0)}</div>
         <div class="card stbl" style="width:220px;padding:8px 10px;align-content:start">${row('슈팅', stats.shots[0], stats.shots[1])}${row('유효 슈팅', stats.onT[0], stats.onT[1])}${row('점유율', p0 + '%', (100 - p0) + '%')}${row('패스', stats.passes[0], stats.passes[1])}${row('패스 성공', pct(0), pct(1))}${row('태클 성공', stats.tk[0], stats.tk[1])}</div>
-        <div class="card scroll" style="flex:1;min-width:0;padding:6px 10px;font-size:12px;display:flex;flex-direction:column;gap:1px"><div class="lbl">선수 평점</div>${sc(1)}</div>
+        <div class="card scroll" style="flex:1;min-width:0;padding:6px 10px;font-size:11px;display:flex;flex-direction:column;gap:1px"><div class="lbl">선수 평점</div>${sc(1)}</div>
       </div>
       <div style="display:flex;gap:8px">${c.tour ? '<button class="btn pri" data-a="brk">대진표로</button>' : '<button class="btn" data-a="home">메인으로</button><button class="btn pri" data-a="again">다시 하기</button>'}</div>
     </div>`, {
@@ -939,13 +981,13 @@ const App = {
     else if (tr.status === 'champ') status = '<span style="color:var(--gold);font-weight:700">우승!</span>';
     this.set(`<div class="scr" style="gap:6px">
       <div class="hdr"><button class="back" data-a="home" aria-label="메인으로">${IC.back}</button><h2>토너먼트 · ${tr.status === 'on' ? ROUND_NAMES[tr.round] : '종료'}</h2>
-        <span style="font-size:11.5px;color:var(--mut)">${tr.mode === 'manager' ? '감독 모드' : '직접 플레이'} · ${tr.type === 'challenge' ? '도전' : '일반'} · 난이도 ${Tour.level(tr)} · 자동 저장됨</span> ${status}
+        <span style="font-size:10.5px;color:var(--mut)">${tr.mode === 'manager' ? '감독 모드' : '직접 플레이'} · ${tr.type === 'challenge' ? '도전' : '일반'} · 난이도 ${Tour.level(tr)} · 자동 저장됨</span> ${status}
         <div style="margin-left:auto;display:flex;gap:6px">${tr.status === 'on' ? `<button class="btn pri sm" data-a="prep">${ROUND_NAMES[tr.round]} 준비 · vs ${TEAMS[opp].name}</button>` : `<button class="btn sm" data-a="home">메인으로</button>${tr.status === 'champ' ? '<button class="btn pri sm" data-a="cup">우승 화면</button>' : ''}${more ? `<button class="btn pri sm" data-a="nextr">다음 · ${nextName} 결과</button>` : ''}${Tour.finished(tr) ? '<button class="btn pri sm" data-a="awards">시상식</button>' : ''}`}</div></div>
       <div class="brk">
         <svg width="844" height="320" style="position:absolute;left:-16px;top:0;pointer-events:none" aria-hidden="true"><g transform="translate(16 0)"><path d="${lines.join(' ')}" fill="none" stroke="#3A4E44" stroke-width="1.5"/></g></svg>
         <div style="position:absolute;left:-16px;top:0;width:844px;height:320px">${labels}${boxes.join('')}
-          <div style="position:absolute;left:${X[3]}px;top:${cy(2, 0) - 92}px;width:${BW}px;display:flex;flex-direction:column;align-items:center;gap:2px;color:${champ ? 'var(--gold)' : 'var(--mut)'}">${IC.trophy(34, champ ? '#F5C542' : '#5A6E64')}<span style="font-size:10px;font-weight:700">${champ ? TEAMS[champ].name + ' 우승' : '우승하면 기록 저장'}</span></div>
-          ${tr.status === 'on' ? `<div style="position:absolute;left:${X[3] - 44}px;top:${cy(2, 0) + 36}px;width:192px;font-size:10.5px;color:var(--mut);display:flex;align-items:center;justify-content:center;gap:5px">${flag(tr.team, 16, 12)}<span>엔트리 평균 컨디션 <b style="color:var(--tx)">${Math.round(tr.entry.reduce((a, i) => a + tr.cond[i], 0) / tr.entry.length)}%</b></span></div>` : ''}
+          <div style="position:absolute;left:${X[3]}px;top:${cy(2, 0) - 92}px;width:${BW}px;display:flex;flex-direction:column;align-items:center;gap:2px;color:${champ ? 'var(--gold)' : 'var(--mut)'}">${IC.trophy(34, champ ? '#F5C542' : '#5A6E64')}<span style="font-size:9px;font-weight:700">${champ ? TEAMS[champ].name + ' 우승' : '우승하면 기록 저장'}</span></div>
+          ${tr.status === 'on' ? `<div style="position:absolute;left:${X[3] - 44}px;top:${cy(2, 0) + 36}px;width:192px;font-size:9.5px;color:var(--mut);display:flex;align-items:center;justify-content:center;gap:5px">${flag(tr.team, 16, 12)}<span>엔트리 평균 컨디션 <b style="color:var(--tx)">${Math.round(tr.entry.reduce((a, i) => a + tr.cond[i], 0) / tr.entry.length)}%</b></span></div>` : ''}
         </div>
       </div></div>`, {
       home: () => this.main(),
@@ -960,10 +1002,10 @@ const App = {
     const T = TEAMS[tr.team];
     this.set(`<div class="scr" style="align-items:center;justify-content:center;background:radial-gradient(ellipse at center,#2A3416 0%,var(--bg) 65%)">
       ${IC.trophy(84, '#F5C542')}
-      <div class="disp" style="font-size:52px;line-height:1;color:var(--gold)">우승!</div>
-      <div style="display:flex;align-items:center;gap:10px">${flag(tr.team, 48, 36)}<b class="disp" style="font-size:26px">${T.name}</b></div>
-      <div style="font-size:12px;color:var(--mut2)">${tr.mode === 'manager' ? '감독 모드' : '직접 플레이'} · ${tr.type === 'challenge' ? '도전 (난이도 ' + tr.level + '→' + Math.min(5, tr.level + 3) + ')' : '일반 · 난이도 ' + tr.level} · ${today()} · 기록 저장됨</div>
-      ${tr.last ? `<div style="font-size:13px">결승 ${tr.last.res.my} : ${tr.last.res.op}${tr.last.res.pk ? ` (승부차기 ${tr.last.res.pk[0]}:${tr.last.res.pk[1]})` : ''} vs ${TEAMS[tr.last.opp].name}</div>` : ''}
+      <div class="disp" style="font-size:47px;line-height:1;color:var(--gold)">우승!</div>
+      <div style="display:flex;align-items:center;gap:10px">${flag(tr.team, 48, 36)}<b class="disp" style="font-size:23.5px">${T.name}</b></div>
+      <div style="font-size:11px;color:var(--mut2)">${tr.mode === 'manager' ? '감독 모드' : '직접 플레이'} · ${tr.type === 'challenge' ? '도전 (난이도 ' + tr.level + '→' + Math.min(5, tr.level + 3) + ')' : '일반 · 난이도 ' + tr.level} · ${today()} · 기록 저장됨</div>
+      ${tr.last ? `<div style="font-size:11.5px">결승 ${tr.last.res.my} : ${tr.last.res.op}${tr.last.res.pk ? ` (승부차기 ${tr.last.res.pk[0]}:${tr.last.res.pk[1]})` : ''} vs ${TEAMS[tr.last.opp].name}</div>` : ''}
       <div style="display:flex;gap:8px;margin-top:6px"><button class="btn" data-a="brk">대진표 보기</button><button class="btn" data-a="rec">기록 보기</button><button class="btn pri" data-a="aw">시상식</button><button class="btn" data-a="home">메인으로</button></div>
     </div>`, { brk: () => this.bracket(), rec: () => this.records(tr.mode), aw: () => this.awards(), home: () => this.main() });
     const scr = $('.scr', this.ui);
@@ -982,18 +1024,18 @@ const App = {
     const A = Tour.awards(tr);
     const mine = (e) => e && e.code === tr.team;
     const card = (title, sub, e, line, color) => {
-      if (!e) return `<div class="card" style="flex:1;padding:12px"><div class="lbl">${title}</div><div style="color:var(--mut);font-size:12px;margin-top:8px">해당 없음</div></div>`;
+      if (!e) return `<div class="card" style="flex:1;padding:12px"><div class="lbl">${title}</div><div style="color:var(--mut);font-size:11px;margin-top:8px">해당 없음</div></div>`;
       const p = playerInfo(e.code, e.idx);
       return `<div class="card" style="flex:1;min-width:0;padding:10px 12px;display:flex;flex-direction:column;gap:5px;${mine(e) ? 'border-color:var(--acc);box-shadow:0 0 0 2px rgba(200,240,74,.2)' : ''}">
-        <div style="display:flex;align-items:center;gap:6px;color:${color}">${IC.trophy(16, color)}<b style="font-size:13px">${title}</b></div>
-        <div style="font-size:10px;color:var(--mut)">${sub}</div>
-        <div style="display:flex;align-items:center;gap:7px;margin-top:2px">${flag(e.code, 26, 20)}<div style="min-width:0"><div class="disp" style="font-size:18px;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${U.esc(p.name)}</div><div style="font-size:10.5px;color:var(--mut2)">${TEAMS[e.code].name} · ${p.pos}</div></div></div>
-        <div style="font-size:12px;font-weight:700;color:var(--tx)">${line}</div></div>`;
+        <div style="display:flex;align-items:center;gap:6px;color:${color}">${IC.trophy(16, color)}<b style="font-size:11.5px">${title}</b></div>
+        <div style="font-size:9px;color:var(--mut)">${sub}</div>
+        <div style="display:flex;align-items:center;gap:7px;margin-top:2px">${flag(e.code, 26, 20)}<div style="min-width:0"><div class="disp" style="font-size:16px;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${U.esc(p.name)}</div><div style="font-size:9.5px;color:var(--mut2)">${TEAMS[e.code].name} · ${p.pos}</div></div></div>
+        <div style="font-size:11px;font-weight:700;color:var(--tx)">${line}</div></div>`;
     };
-    const top = A.top.map((e, i) => { const p = playerInfo(e.code, e.idx); return `<div style="display:flex;align-items:center;gap:7px;height:22px;font-size:12px;${mine(e) ? 'color:var(--acc)' : ''}"><b style="width:16px;text-align:right">${i + 1}</b>${flag(e.code, 18, 13)}<span style="flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${U.esc(p.name)} <span style="color:var(--mut)">· ${TEAMS[e.code].name}</span></span><b>${e.g}골</b><span style="color:var(--mut);width:34px;text-align:right">${e.a}도움</span></div>`; }).join('');
+    const top = A.top.map((e, i) => { const p = playerInfo(e.code, e.idx); return `<div style="display:flex;align-items:center;gap:7px;height:22px;font-size:11px;${mine(e) ? 'color:var(--acc)' : ''}"><b style="width:16px;text-align:right">${i + 1}</b>${flag(e.code, 18, 13)}<span style="flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${U.esc(p.name)} <span style="color:var(--mut)">· ${TEAMS[e.code].name}</span></span><b>${e.g}골</b><span style="color:var(--mut);width:34px;text-align:right">${e.a}도움</span></div>`; }).join('');
     this.set(`<div class="scr" style="gap:8px">
       <div class="hdr"><button class="back" data-a="brk" aria-label="대진표로">${IC.back}</button><h2>시상식</h2>
-        <span style="font-size:12px;color:var(--mut2);display:flex;align-items:center;gap:6px">우승 ${flag(A.champ, 20, 15)} <b style="color:var(--gold)">${TEAMS[A.champ].name}</b></span>
+        <span style="font-size:11px;color:var(--mut2);display:flex;align-items:center;gap:6px">우승 ${flag(A.champ, 20, 15)} <b style="color:var(--gold)">${TEAMS[A.champ].name}</b></span>
         <button class="btn sm" data-a="home" style="margin-left:auto">메인으로</button></div>
       <div style="display:flex;gap:8px">
         ${card('골든볼', '대회 MVP', A.mvp, A.mvp ? `${A.mvp.g}골 ${A.mvp.a}도움` : '', '#F5C542')}
@@ -1002,8 +1044,8 @@ const App = {
         ${card('골든글러브', '최우수 골키퍼', A.glove, `${A.glove.games}경기 ${A.glove.conceded}실점`, '#7FD3FF')}
       </div>
       <div class="card" style="flex:1;min-height:0;padding:8px 12px;display:flex;flex-direction:column;gap:2px">
-        <div class="lbl" style="margin-bottom:2px">득점 순위</div>${top || '<div style="color:var(--mut);font-size:12px">득점 기록이 없어요</div>'}
-        <div style="margin-top:auto;font-size:10px;color:var(--mut)">직접 한 경기는 실제 득점·도움, 나머지 경기는 선수 능력치로 계산한 기록 · 골든볼은 득점·도움·팀 성적 종합</div>
+        <div class="lbl" style="margin-bottom:2px">득점 순위</div>${top || '<div style="color:var(--mut);font-size:11px">득점 기록이 없어요</div>'}
+        <div style="margin-top:auto;font-size:9px;color:var(--mut)">직접 한 경기는 실제 득점·도움, 나머지 경기는 선수 능력치로 계산한 기록 · 골든볼은 득점·도움·팀 성적 종합</div>
       </div></div>`, { brk: () => this.bracket(), home: () => this.main() });
   },
 
@@ -1011,15 +1053,15 @@ const App = {
   records(mode) {
     const draw = (md) => {
       const r = this.rec(md);
-      const list = r.champs.map((c) => `<div style="display:flex;align-items:center;gap:8px;height:30px;padding:0 8px;border-radius:8px;background:var(--card);font-size:12px">${IC.trophy(14, '#F5C542')}${flag(c.team, 22, 16)}<b style="flex:1">${TEAMS[c.team].name}</b><span style="color:var(--mut)">${c.type === 'challenge' ? '도전' : '일반'} · 난이도 ${c.level}</span><span style="color:var(--mut2)">${c.date}</span></div>`).join('') || '<div style="color:var(--mut);font-size:12px">아직 우승 기록이 없어요</div>';
+      const list = r.champs.map((c) => `<div style="display:flex;align-items:center;gap:8px;height:30px;padding:0 8px;border-radius:8px;background:var(--card);font-size:11px">${IC.trophy(14, '#F5C542')}${flag(c.team, 22, 16)}<b style="flex:1">${TEAMS[c.team].name}</b><span style="color:var(--mut)">${c.type === 'challenge' ? '도전' : '일반'} · 난이도 ${c.level}</span><span style="color:var(--mut2)">${c.date}</span></div>`).join('') || '<div style="color:var(--mut);font-size:11px">아직 우승 기록이 없어요</div>';
       this.set(`<div class="scr">
         <div class="hdr"><button class="back" data-a="home" aria-label="뒤로">${IC.back}</button><h2>기록</h2>
           <div class="seg" style="width:240px;margin-left:12px"><button data-a="md" data-v="play" class="${md === 'play' ? 'on' : ''}">직접 플레이</button><button data-a="md" data-v="manager" class="${md === 'manager' ? 'on' : ''}">감독 모드</button></div>
-          <span style="margin-left:auto;font-size:11px;color:var(--mut)">이 기기에만 저장돼요</span></div>
+          <span style="margin-left:auto;font-size:10px;color:var(--mut)">이 기기에만 저장돼요</span></div>
         <div style="display:flex;gap:12px">
-          <div class="card" style="flex:1;padding:12px"><div class="lbl">친선전</div><div class="disp" style="font-size:26px">${r.w}승 ${r.d}무 ${r.l}패</div></div>
-          <div class="card" style="flex:1;padding:12px"><div class="lbl">토너먼트 참가</div><div class="disp" style="font-size:26px">${r.tp}회</div></div>
-          <div class="card" style="flex:1;padding:12px"><div class="lbl">우승</div><div class="disp" style="font-size:26px;color:var(--gold)">${r.champs.length}회</div></div>
+          <div class="card" style="flex:1;padding:12px"><div class="lbl">친선전</div><div class="disp" style="font-size:23.5px">${r.w}승 ${r.d}무 ${r.l}패</div></div>
+          <div class="card" style="flex:1;padding:12px"><div class="lbl">토너먼트 참가</div><div class="disp" style="font-size:23.5px">${r.tp}회</div></div>
+          <div class="card" style="flex:1;padding:12px"><div class="lbl">우승</div><div class="disp" style="font-size:23.5px;color:var(--gold)">${r.champs.length}회</div></div>
         </div>
         <div class="lbl">우승 기록</div>
         <div class="scroll" style="flex:1;display:flex;flex-direction:column;gap:4px;min-height:0">${list}</div></div>`, {
@@ -1031,13 +1073,13 @@ const App = {
   credits() {
     this.set(`<div class="scr">
       <div class="hdr"><button class="back" data-a="home" aria-label="뒤로">${IC.back}</button><h2>크레딧</h2></div>
-      <div class="scroll" style="flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;font-size:12.5px;line-height:1.55;color:var(--mut2)">
+      <div class="scroll" style="flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;font-size:11px;line-height:1.55;color:var(--mut2)">
         <div class="card" style="padding:10px 12px"><b style="color:var(--tx)">캐릭터·공 그래픽</b><br>Sports Pack by Kenney Vleugels (<a href="https://www.kenney.nl" target="_blank" rel="noopener" style="color:var(--acc)">www.kenney.nl</a>) · CC0 1.0 퍼블릭 도메인<br>국가별 유니폼 색은 게임 안에서 다시 칠함</div>
         <div class="card" style="padding:10px 12px"><b style="color:var(--tx)">국기</b><br>flag-icons (<a href="https://github.com/lipis/flag-icons" target="_blank" rel="noopener" style="color:var(--acc)">github.com/lipis/flag-icons</a>) · MIT License<br>Copyright (c) 2013 Panayiotis Lipiridis — 전체 라이선스 문구: <a href="assets/flags/LICENSE-flag-icons" target="_blank" style="color:var(--acc)">LICENSE-flag-icons</a></div>
         <div class="card" style="padding:10px 12px"><b style="color:var(--tx)">글꼴</b><br>Black Han Sans, Noto Sans KR · Google Fonts · SIL Open Font License 1.1</div>
         <div class="card" style="padding:10px 12px"><b style="color:var(--tx)">선수 명단·능력치</b><br>2026 월드컵 각국 최종 26인 명단 기준. 능력치·특성·주발은 게임용 자체 추정치이며 실제 선수 능력과 다를 수 있음</div>
         <div class="card" style="padding:10px 12px"><b style="color:var(--tx)">효과음</b><br>Web Audio로 게임 안에서 직접 합성</div>
-        <div style="font-size:11px;color:var(--mut)">비공식 팬 제작 게임 · FIFA 및 각국 축구협회와 관계없음</div>
+        <div style="font-size:10px;color:var(--mut)">비공식 팬 제작 게임 · FIFA 및 각국 축구협회와 관계없음</div>
       </div></div>`, { home: () => this.main() });
   },
 };
