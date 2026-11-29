@@ -1,0 +1,118 @@
+// 시작·입력·화면 맞춤·게임 루프
+'use strict';
+function stagePt(e) {
+  const r = App.stage.getBoundingClientRect();
+  return { x: (e.clientX - r.left) / App.scale, y: (e.clientY - r.top) / App.scale };
+}
+const Input = {
+  keys: {}, tj: { id: null, cx: 0, cy: 0, x: 0, y: 0 }, tb: { pass: false, shoot: false, run: false },
+  init() {
+    const map = { ArrowLeft: 1, ArrowRight: 1, ArrowUp: 1, ArrowDown: 1, KeyS: 1, KeyD: 1, KeyE: 1 };
+    addEventListener('keydown', (e) => {
+      if (map[e.code]) e.preventDefault();
+      if (e.repeat) return;
+      this.keys[e.code] = true;
+      SFX.init();
+      if (e.code === 'Escape' || e.code === 'KeyP') App.togglePause();
+      if ((e.code === 'KeyD' || e.code === 'Space' || e.code === 'Enter') && App.ov.querySelector('.goal')) App.endGoal();
+    });
+    addEventListener('keyup', (e) => { this.keys[e.code] = false; });
+    addEventListener('blur', () => this.reset());
+  },
+  reset() { this.keys = {}; this.tj.id = null; this.tj.x = this.tj.y = 0; this.tb = { pass: false, shoot: false, run: false }; },
+  read() {
+    const k = this.keys;
+    let mx = (k.ArrowRight ? 1 : 0) - (k.ArrowLeft ? 1 : 0), my = (k.ArrowDown ? 1 : 0) - (k.ArrowUp ? 1 : 0);
+    const m = Math.hypot(mx, my); if (m > 1) { mx /= m; my /= m; }
+    if (this.tj.id != null) { mx = this.tj.x; my = this.tj.y; }
+    return { mx, my, pass: !!k.KeyS || this.tb.pass, shoot: !!k.KeyD || this.tb.shoot, sprint: !!k.KeyE || this.tb.run };
+  },
+  bindTouch(root) {
+    const jz = $('#jz', root), joy = $('#joy', root);
+    if (jz && joy) {
+      const knob = joy.querySelector('i');
+      const R = 46;
+      const upd = (p) => {
+        let dx = p.x - this.tj.cx, dy = p.y - this.tj.cy;
+        const d = Math.hypot(dx, dy);
+        if (d > R) { dx = dx / d * R; dy = dy / d * R; }
+        knob.style.transform = `translate(${dx}px,${dy}px)`;
+        const mg = Math.min(1, d / R);
+        this.tj.x = mg < 0.12 ? 0 : dx / R; this.tj.y = mg < 0.12 ? 0 : dy / R;
+      };
+      jz.addEventListener('pointerdown', (e) => {
+        e.preventDefault(); SFX.init();
+        try { jz.setPointerCapture(e.pointerId); } catch (er) {}
+        const p = stagePt(e);
+        this.tj.id = e.pointerId;
+        this.tj.cx = U.clamp(p.x, 62, 330); this.tj.cy = U.clamp(p.y, 112, 330);
+        joy.style.left = this.tj.cx + 'px'; joy.style.top = (this.tj.cy - 46) + 'px';
+        joy.classList.add('act'); upd(p);
+      });
+      jz.addEventListener('pointermove', (e) => { if (e.pointerId === this.tj.id) upd(stagePt(e)); });
+      const end = (e) => {
+        if (e.pointerId !== this.tj.id) return;
+        this.tj.id = null; this.tj.x = this.tj.y = 0;
+        knob.style.transform = ''; joy.classList.remove('act');
+        joy.style.left = '80px'; joy.style.top = '270px';
+      };
+      jz.addEventListener('pointerup', end); jz.addEventListener('pointercancel', end); jz.addEventListener('lostpointercapture', end);
+    }
+    const bind = (id, key) => {
+      const b = $('#' + id, root); if (!b) return;
+      let pid = null;
+      b.addEventListener('pointerdown', (e) => { e.preventDefault(); SFX.init(); pid = e.pointerId; try { b.setPointerCapture(pid); } catch (er) {} this.tb[key] = true; b.classList.add('dn'); });
+      const up = (e) => { if (e.pointerId !== pid) return; pid = null; this.tb[key] = false; b.classList.remove('dn'); };
+      b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up);
+      b.addEventListener('contextmenu', (e) => e.preventDefault());
+    };
+    bind('b-pass', 'pass'); bind('b-shoot', 'shoot'); bind('b-run', 'run');
+  },
+};
+
+function fit() {
+  const W = window.innerWidth, H = window.innerHeight;
+  const k = Math.min(W / 844, H / 390);
+  App.scale = k;
+  App.stage.style.transform = `translate(-50%,-50%) scale(${k})`;
+  const rk = Math.min(3, Math.max(1, k * (window.devicePixelRatio || 1)));
+  App.rk = rk;
+  App.ren.resize(rk);
+  if (App.sh) App.sh.resize(rk);
+}
+
+let lastTs = 0, acc = 0;
+function loop(ts) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.1, (ts - lastTs) / 1000 || 0);
+  lastTs = ts;
+  if (App.scene === 'match' && App.match) {
+    const m = App.match;
+    if (!m.auto) m.input = Input.read();
+    acc += dt * App.speed;
+    let n = 0;
+    while (acc >= 1 / 60 && n < 10) { m.step(1 / 60); acc -= 1 / 60; n++; }
+    if (n >= 10) acc = 0;
+    App.handleEvents(ts);
+    App.ren.draw(m, ts);
+    App.hudT = (App.hudT || 0) + dt;
+    if (App.hudT > 0.1) { App.hudT = 0; App.updHud(); }
+  } else if (App.scene === 'pk' && App.sh) {
+    const sh = App.sh;
+    sh.input = Input.read();
+    sh.update(dt);
+    sh.draw(App.ren.ctx, ts);
+    const ctl = $('#ctl', App.hud);
+    if (ctl) ctl.style.display = sh.phase === 'aim' ? '' : 'none';
+  }
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  App.init();
+  Input.init();
+  fit();
+  addEventListener('resize', fit);
+  addEventListener('orientationchange', () => setTimeout(fit, 200));
+  GFX.load(() => { requestAnimationFrame(loop); });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (App.sh) App.sh.bg = null; App.ren.bg = null; });
+});

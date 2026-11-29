@@ -1,0 +1,1253 @@
+// 경기 엔진 — 물리·AI·규칙
+'use strict';
+const PITCH = { L: 44, W: 22, CY: 11, GY0: 9.5, GY1: 12.5, GH: 2 };
+const FR = 5.8; // 땅볼 감속 (m/s²)
+
+const FORMATIONS = {
+  '2-1-2': { label: '균형', slots: [[.18, .46, .26], [.18, .46, .74], [.34, .62, .5], [.5, .82, .28], [.5, .82, .72]] },
+  '3-1-1': { label: '수비', slots: [[.15, .4, .2], [.13, .36, .5], [.15, .4, .8], [.3, .58, .5], [.46, .8, .5]] },
+  '1-3-1': { label: '중원', slots: [[.15, .42, .5], [.3, .62, .17], [.33, .58, .5], [.3, .62, .83], [.48, .84, .5]] },
+  '1-2-2': { label: '공격', slots: [[.17, .44, .5], [.31, .62, .3], [.31, .62, .7], [.5, .85, .24], [.5, .85, .76]] },
+};
+const STYLES = {
+  '점유형': { desc: '짧은 패스로 공을 오래 가짐. 슛은 확실할 때만.', key: 'pas', line: 0, width: 1, press: 1, pressDist: 7, fwd: .25, safe: .25, shoot: .06, drib: .7, lob: .5, wing: 0, tempo: 1.25 },
+  '역습형': { desc: '내려서 기다리다 공을 뺏으면 빠르게 앞으로.', key: 'spd', line: -.1, width: .95, press: 1, pressDist: 5, fwd: .55, safe: .1, shoot: -.03, drib: 1.2, lob: 1.4, wing: 0, tempo: .7, counter: 1 },
+  '전방압박': { desc: '2~3명이 높은 곳에서 공 가진 상대를 바로 압박.', key: 'sta', line: .12, width: 1, press: 3, pressDist: 14, fwd: .4, safe: .15, shoot: 0, drib: 1, lob: 1, wing: 0, tempo: .9 },
+  '측면공격': { desc: '좌우로 넓게 벌려 측면 돌파와 크로스로 공격.', key: 'drb', line: .02, width: 1.2, press: 1, pressDist: 7, fwd: .35, safe: .15, shoot: .02, drib: 1.1, lob: 1.1, wing: .25, tempo: 1 },
+  '밀집수비': { desc: '라인을 내리고 좁게 서서 골문 앞을 단단히.', key: 'def', line: -.2, width: .78, press: 1, pressDist: 4, fwd: .4, safe: .15, shoot: -.02, drib: 1, lob: 1.2, wing: 0, tempo: .9 },
+};
+const ORDERS = { attack: '전원 공격', keep: '볼 돌리기', press: '전방 압박', drop: '라인 내리기' };
+const LEVELS = [null,
+  { react: .55, passErr: 1.6, tackleRate: .6, speedMul: .93, shoot: .12, gk: -.12 },
+  { react: .42, passErr: 1.3, tackleRate: 1.0, speedMul: .96, shoot: .06, gk: -.06 },
+  { react: .32, passErr: 1.0, tackleRate: 1.5, speedMul: 1, shoot: 0, gk: 0 },
+  { react: .24, passErr: .85, tackleRate: 2.2, speedMul: 1.02, shoot: -.03, gk: .04 },
+  { react: .17, passErr: .7, tackleRate: 3.0, speedMul: 1.04, shoot: -.06, gk: .08 },
+];
+
+// 풋살 박스: 골대 기둥 중심 반지름 6m 사분원 + 직선. f = 자기 골라인에서 거리
+function inBoxF(f, y) {
+  if (f < -0.5) return false;
+  if (y >= PITCH.GY0 && y <= PITCH.GY1) return f <= 6;
+  const py = y < PITCH.GY0 ? PITCH.GY0 : PITCH.GY1;
+  return Math.hypot(Math.max(0, f), y - py) <= 6;
+}
+function segDist(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy || 1;
+  const t = U.clamp(((px - ax) * dx + (py - ay) * dy) / L2, 0, 1);
+  return { d: Math.hypot(px - ax - dx * t, py - ay - dy * t), t };
+}
+
+class Match {
+  constructor(cfg) {
+    this.cfg = cfg;
+    this.mode = cfg.mode;
+    this.level = cfg.level;
+    this.halfLen = cfg.halfLen || 90;
+    this.auto = cfg.mode === 'manager';
+    this.ev = [];
+    this.input = { mx: 0, my: 0, sprint: false, pass: false, shoot: false };
+    this.prevIn = { pass: false, shoot: false };
+    this.chg = null; this.queued = null;
+    this.time = 0; this.half = 1; this.clock = this.halfLen;
+    this.score = [0, 0]; this.goals = []; this.trailed = [false, false];
+    this.stats = { shots: [0, 0], onT: [0, 0], poss: [0, 0], passes: [0, 0], tackles: [0, 0] };
+    this.teams = cfg.teams.map((tc, i) => this.mkTeam(tc, i));
+    this.ps = this.all();
+    this.ball = { x: 22, y: 11, z: 0, vx: 0, vy: 0, vz: 0, owner: null, last: null, passer: null, target: null, shot: null, gap: .4, ph: 0, roll: 0, tested: new Set(), kt: 0 };
+    this.ctrl = null; this.lastSwitch = -9; this.amT = 3;
+    this.first = Math.random() < .5 ? 0 : 1;
+    this.phase = 'restart'; this.rs = null; this.paused = false;
+    this.kickoff(this.first);
+  }
+
+  // ───── 구성 ─────
+  mkTeam(tc, i) {
+    const T = TEAMS[tc.code];
+    const t = {
+      i, code: tc.code, name: T.name, flag: T.flag, kit: tc.kit, gkKit: tc.gkKit, dir: i === 0 ? 1 : -1,
+      formation: tc.formation, style: tc.style, cond: tc.cond || {}, stam: {}, mins: {}, bench: tc.bench.slice(),
+      subs: [], order: null, orderT: 0, orderCd: 0, players: [], ph: 'loose', pressers: [], chaser: null, supporter: null,
+    };
+    t.players = tc.lineup.map((idx) => this.mkPlayer(t, idx));
+    this.assignSlots(t);
+    return t;
+  }
+  mkPlayer(t, idx) {
+    const info = playerInfo(t.code, idx);
+    const s = info.isGK
+      ? { spd: 58, drb: 45, pas: info.stats.kick, sho: 35, def: 55, sta: 75, rea: info.stats.rea, gpos: info.stats.gpos, kick: info.stats.kick }
+      : Object.assign({ rea: 0, gpos: 0, kick: 0 }, info.stats);
+    const base = t.cond[idx] != null ? t.cond[idx] : 100;
+    const st = t.stam[idx] != null ? t.stam[idx] : base;
+    if (t.mins[idx] == null) t.mins[idx] = 0;
+    return {
+      t, idx, info, s, isGK: info.isGK, tr: new Set(info.traits), name: info.name,
+      x: 22, y: 11, vx: 0, vy: 0, face: t.dir > 0 ? 0 : Math.PI, aimFace: null, mx: 0, my: 0, spr: false, sprinting: false,
+      stam: st, gauge: 1, glock: false, state: 'ok', st: 0, kcd: 0, ctl: 0, aiT: Math.random() * .3, decT: 0,
+      tx: 22, ty: 11, run: Math.random() * 6, runT: 0, slot: 0, hands: false, dive: null, react: 0, diving: false,
+      assist: null, carryT: 0, slide: 0,
+    };
+  }
+  assignSlots(t) {
+    const F = FORMATIONS[t.formation].slots;
+    const order = [0, 1, 2, 3, 4].sort((a, b) => F[a][0] - F[b][0] || F[a][1] - F[b][1]);
+    const field = t.players.filter((p) => !p.isGK)
+      .sort((a, b) => (POS_RANK[a.info.pos] - POS_RANK[b.info.pos]) || (b.s.def - a.s.def));
+    field.forEach((p, k) => { p.slot = order[k] != null ? order[k] : k % 5; });
+  }
+  all() { return this.teams[0].players.concat(this.teams[1].players); }
+  other(t) { return this.teams[1 - t.i]; }
+  gk(t) { return t.players.find((p) => p.isGK); }
+  fx(t, x) { return t.dir > 0 ? x : PITCH.L - x; }
+  wx(t, f) { return t.dir > 0 ? f : PITCH.L - f; }
+  lvOf(t) { return LEVELS[(t.i === 1 || this.auto) ? this.level : 3]; }
+  clutch(t) { return this.score[t.i] < this.score[1 - t.i] || (this.half === 2 && this.clock <= 30); }
+  stat(p, k) {
+    let v = p.s[k];
+    if ((k === 'sho' || k === 'drb' || k === 'pas') && p.tr.has('해결사') && this.clutch(p.t)) v += 8;
+    return v;
+  }
+  maxSpd(p, sprinting) {
+    let v = p.isGK ? 4.6 : 4.6 + (p.s.spd - 60) * 0.045;
+    v *= this.lvOf(p.t).speedMul;
+    if (p.stam < 50) v *= 0.9;
+    if (sprinting) v *= 1.33 * (p.tr.has('스피드스타') ? 1.08 : 1);
+    if (this.ball.owner === p) v *= 0.92;
+    if (p.tr.has('측면 돌파') && (p.y < 4 || p.y > 18)) v *= 1.06;
+    if (p.isGK && p.diving) v = 5.2 + p.s.rea / 100 * 1.4;
+    return v;
+  }
+  timeLabel() { return (this.half === 1 ? '전반 ' : '후반 ') + U.fmtTime(Math.min(this.halfLen, Math.max(0, this.halfLen - this.clock))); }
+  sfx(name, v) { this.ev.push({ type: 'sfx', name, v }); }
+
+  // ───── 메인 루프 ─────
+  step(dt) {
+    if (this.paused || !(this.phase === 'play' || this.phase === 'restart')) return;
+    this.time += dt;
+    if (!(this.phase === 'restart' && this.rs && this.rs.type === 'kickoff')) this.clock -= dt;
+    const b = this.ball;
+    if (b.owner) this.stats.poss[b.owner.t.i] += dt;
+    for (const t of this.teams) {
+      if (t.orderT > 0) { t.orderT -= dt; if (t.orderT <= 0) t.order = null; }
+      if (t.orderCd > 0) t.orderCd -= dt;
+      t.captain = t.players.some((p) => p.tr.has('캡틴'));
+      for (const p of t.players) t.mins[p.idx] += dt;
+      for (const idx of t.bench) {
+        if (t.stam[idx] != null) {
+          const base = t.cond[idx] != null ? t.cond[idx] : 100;
+          t.stam[idx] = Math.min(base, t.stam[idx] + 0.25 * dt);
+        }
+      }
+    }
+    this.aiManager(dt);
+    this.computeRoles();
+    this.userControl(dt);
+    this.aiUpdate(dt);
+    this.movePlayers(dt);
+    this.updateBall(dt);
+    if (this.phase === 'restart') this.updateRestart(dt);
+    if (this.clock <= 0 && (this.phase === 'play' || this.phase === 'restart')) {
+      if (this.phase === 'restart' || !b.shot || this.clock < -1.5) this.endHalf();
+    }
+  }
+
+  computeRoles() {
+    const b = this.ball;
+    for (const t of this.teams) {
+      let ph;
+      if (b.owner) ph = b.owner.t === t ? 'att' : 'def';
+      else if (b.target) ph = b.target.t === t ? 'att' : 'def';
+      else ph = 'loose';
+      t.ph = ph;
+      const [px, py] = this.predBall(0.35);
+      let best = null, bt = 1e9;
+      for (const p of t.players) {
+        if (p.isGK || p.state !== 'ok') continue;
+        const d = U.dist(p.x, p.y, px, py) / this.maxSpd(p, true);
+        if (d < bt) { bt = d; best = p; }
+      }
+      t.chaser = best;
+      t.pressers = [];
+      if (ph === 'def' && b.owner && !b.owner.hands) {
+        const S = STYLES[t.style];
+        let n = S.press, pd = S.pressDist;
+        if (t.order === 'press') { n = 3; pd = 15; } else if (t.order === 'drop') { n = 1; pd = 3; }
+        const cand = t.players.filter((p) => !p.isGK && p.state === 'ok')
+          .sort((a, c) => U.dist(a.x, a.y, b.x, b.y) - U.dist(c.x, c.y, b.x, b.y));
+        cand.forEach((p, k) => { if (k === 0 || (k < n && U.dist(p.x, p.y, b.x, b.y) < pd)) t.pressers.push(p); });
+      }
+      t.supporter = null;
+      if (ph === 'att' && b.owner && b.owner.t === t) {
+        let bd = 1e9;
+        for (const p of t.players) {
+          if (p.isGK || p === b.owner) continue;
+          const d = U.dist(p.x, p.y, b.x, b.y);
+          if (d < bd) { bd = d; t.supporter = p; }
+        }
+      }
+    }
+  }
+  predBall(k) {
+    const b = this.ball;
+    if (b.owner) return [b.x, b.y];
+    const sp = Math.hypot(b.vx, b.vy);
+    const tt = Math.min(k, sp / FR);
+    return [b.x + b.vx * tt, b.y + b.vy * tt];
+  }
+
+  // ───── 사용자 조작 ─────
+  setCtrl(p) { if (!p || p.isGK) return; if (this.ctrl && this.ctrl !== p) { this.ctrl.mx = 0; this.ctrl.my = 0; this.ctrl.spr = false; } this.ctrl = p; this.lastSwitch = this.time; }
+  nearestMine(excl) {
+    const b = this.ball; let best = null, bd = 1e9;
+    for (const p of this.teams[0].players) {
+      if (p.isGK || p === excl) continue;
+      const d = U.dist(p.x, p.y, b.x, b.y);
+      if (d < bd) { bd = d; best = p; }
+    }
+    return best;
+  }
+  switchCtrl() { const p = this.nearestMine(this.ctrl); if (p) this.setCtrl(p); }
+  pickCtrl() {
+    const b = this.ball;
+    if (b.owner && b.owner.t.i === 0 && !b.owner.isGK) this.setCtrl(b.owner);
+    else this.setCtrl(this.nearestMine(null));
+  }
+  setAuto(on) {
+    this.auto = on; this.chg = null; this.queued = null;
+    for (const p of this.teams[0].players) { p.mx = 0; p.my = 0; p.spr = false; p.aiT = 0; p.decT = Math.min(p.decT, .3); }
+    if (!on) this.pickCtrl();
+  }
+  userControl(dt) {
+    const inp = this.input, pv = this.prevIn;
+    const passDown = inp.pass && !pv.pass, passUp = !inp.pass && pv.pass;
+    const shootDown = inp.shoot && !pv.shoot, shootUp = !inp.shoot && pv.shoot;
+    pv.pass = inp.pass; pv.shoot = inp.shoot;
+    if (this.auto) { this.chg = null; return; }
+    let c = this.ctrl;
+    if (!c || !this.teams[0].players.includes(c)) { this.pickCtrl(); c = this.ctrl; }
+    if (!c) return;
+    const b = this.ball;
+    const m = Math.hypot(inp.mx, inp.my);
+    const taker = this.phase === 'restart' && this.rs && this.rs.taker === c;
+    const incoming = !b.owner && b.target === c;
+    if (taker) {
+      if (this.rs.ready && m > 0.3) c.aimFace = Math.atan2(inp.my, inp.mx);
+    } else if (incoming && m < 0.2) {
+      const [tx, ty] = this.receiveTarget(c);
+      const d = U.dist(c.x, c.y, tx, ty);
+      c.mx = d > 0.2 ? (tx - c.x) / d * Math.min(1, d) : 0; c.my = d > 0.2 ? (ty - c.y) / d * Math.min(1, d) : 0;
+      c.spr = d > 2; c.aimFace = null;
+    } else {
+      c.mx = inp.mx; c.my = inp.my; c.spr = inp.sprint; c.aimFace = null;
+    }
+    if (this.chg) this.chg.t += dt;
+    const mine = b.owner === c;
+    if (passDown) {
+      if (mine || incoming) this.chg = { k: 'pass', t: 0 };
+      else if (!(this.phase === 'restart' && this.rs && this.rs.t === c.t)) this.switchCtrl();
+    }
+    if (shootDown) {
+      if (mine || incoming || (!b.owner && U.dist(c.x, c.y, b.x, b.y) < 3)) this.chg = { k: 'shoot', t: 0 };
+      else if (b.owner && b.owner.t !== c.t) this.tackle(c);
+    }
+    if (this.chg && b.owner && b.owner.t !== c.t) this.chg = null;
+    if (this.chg && ((passUp && this.chg.k === 'pass') || (shootUp && this.chg.k === 'shoot'))) {
+      const k = this.chg.k;
+      const pw = k === 'pass' ? U.clamp(this.chg.t / 0.9, 0.12, 1) : U.clamp(this.chg.t / 1.0, 0.15, 1);
+      this.chg = null;
+      if (b.owner === c && c.ctl <= 0 && !(taker && !this.rs.ready)) this.userKick(c, k, pw);
+      else this.queued = { k, pw, t: 0.8 };
+    }
+    if (this.queued) {
+      this.queued.t -= dt;
+      if (this.queued.t <= 0) this.queued = null;
+      else if (b.owner === c && c.ctl <= 0 && !(taker && !this.rs.ready)) { this.userKick(c, this.queued.k, this.queued.pw); this.queued = null; }
+    }
+    // 루즈볼: 공에서 훨씬 가까운 동료로 자동 전환
+    if (!b.owner && !b.target && this.phase === 'play' && this.time - this.lastSwitch > 1.2) {
+      const n = this.nearestMine(null);
+      if (n && n !== c && U.dist(c.x, c.y, b.x, b.y) - U.dist(n.x, n.y, b.x, b.y) > 3) this.setCtrl(n);
+    }
+  }
+  userAim(c) {
+    const inp = this.input, m = Math.hypot(inp.mx, inp.my);
+    if (this.phase === 'restart' && c.aimFace != null) return c.aimFace;
+    return m > 0.3 ? Math.atan2(inp.my, inp.mx) : c.face;
+  }
+  userKick(c, k, pw) {
+    const inp = this.input;
+    const aim = this.userAim(c);
+    if (k === 'pass') {
+      const tgt = this.pickPassTarget(c, aim, pw);
+      if (tgt) {
+        const lob = pw >= 0.85 && U.dist(c.x, c.y, tgt.x, tgt.y) > 8;
+        this.passTo(c, tgt, lob, 1);
+        if (!tgt.isGK) this.setCtrl(tgt);
+      } else this.passDir(c, aim, 3 + pw * 25, pw >= 0.85);
+    } else {
+      let ty;
+      if (Math.abs(inp.my) > 0.35) ty = inp.my < 0 ? 9.95 : 12.05;
+      else { const g = this.gk(this.other(c.t)); ty = g && g.y > 11 ? 9.95 : 12.05; }
+      this.shoot(c, pw, ty, 1);
+    }
+  }
+  pickPassTarget(c, aim, pw) {
+    const cone = (c.tr.has('플레이메이커') ? 45 : 30) * Math.PI / 180;
+    const D = 3 + pw * 25;
+    let best = null, bs = 1e9;
+    for (const m of c.t.players) {
+      if (m === c) continue;
+      const a = Math.abs(U.angDiff(Math.atan2(m.y - c.y, m.x - c.x), aim));
+      if (a > cone) continue;
+      const d = U.dist(c.x, c.y, m.x, m.y);
+      const sc = a / cone * 0.9 + Math.abs(d - D) / 10 + (m.isGK ? 0.6 : 0);
+      if (sc < bs) { bs = sc; best = m; }
+    }
+    return best;
+  }
+  // 차지 중 표시용: 예상 패스 목표 지점
+  previewPass() {
+    const c = this.ctrl; if (!c || !this.chg || this.chg.k !== 'pass') return null;
+    const pw = U.clamp(this.chg.t / 0.9, 0.12, 1);
+    const aim = this.userAim(c);
+    const m = this.pickPassTarget(c, aim, pw);
+    if (m) return { x: m.x, y: m.y, p: m };
+    const D = 3 + pw * 25;
+    return { x: c.x + Math.cos(aim) * D, y: c.y + Math.sin(aim) * D, p: null };
+  }
+
+  // ───── 킥 ─────
+  wfMul(p, ang) {
+    if (p.info.foot === 'B') return 1;
+    const da = U.angDiff(ang, p.face);
+    const weak = p.info.foot === 'R' ? da > 0.87 : da < -0.87;
+    return weak ? 1 + (5 - p.info.wf) * 0.12 : 1;
+  }
+  pressure(p) {
+    let m = 99;
+    for (const q of this.other(p.t).players) { const d = U.dist(p.x, p.y, q.x, q.y); if (d < m) m = d; }
+    return m;
+  }
+  passErr(p, ang, d, lob, target) {
+    let e = 0.6 + (100 - this.stat(p, 'pas')) * 0.07;
+    e *= 1 + d / 40;
+    e *= this.wfMul(p, ang);
+    if (p.stam < 50) e *= 1.1;
+    const fwd = Math.cos(ang) * p.t.dir > 0.3;
+    if (p.tr.has('빌드업 수비수')) { if (fwd) e *= 0.85; }
+    else if (this.pressure(p) < 1.6) e *= 1.35;
+    if (lob) e *= p.tr.has('크로스 장인') ? 0.85 : 1.25;
+    if (p.tr.has('플레이메이커') && target && Math.hypot(target.vx, target.vy) > 3) e *= 0.8;
+    if (p.isGK && p.tr.has('롱킥 키퍼')) e *= 0.85;
+    return e;
+  }
+  passTo(p, m, lob, lvMul) {
+    const b = this.ball;
+    const d0 = U.dist(b.x, b.y, m.x, m.y);
+    const tt = lob ? 1.0 + d0 / 30 : d0 / 13;
+    let tx = m.x + m.vx * tt * 0.85, ty = m.y + m.vy * tt * 0.85;
+    // 측면 크로스 보정
+    if (lob && p.tr.has('크로스 장인')) { tx = U.lerp(tx, m.x, .3); ty = U.lerp(ty, m.y, .3); }
+    tx = U.clamp(tx, 0.5, 43.5); ty = U.clamp(ty, 0.5, 21.5);
+    this.kickTo(p, tx, ty, lob, lvMul, m);
+  }
+  passDir(p, ang, D, lob) {
+    const b = this.ball;
+    this.kickTo(p, b.x + Math.cos(ang) * D, b.y + Math.sin(ang) * D, lob, 1, null);
+  }
+  kickTo(p, tx, ty, lob, lvMul, target) {
+    const b = this.ball;
+    const d = Math.max(1, U.dist(b.x, b.y, tx, ty));
+    let ang = Math.atan2(ty - b.y, tx - b.x);
+    const err = this.passErr(p, ang, d, lob, target) * lvMul;
+    ang += U.randn() * err * Math.PI / 180;
+    let v, vz = 0;
+    if (lob) { vz = 4.2 + d * 0.09; const fl = 2 * vz / 9.8; v = Math.min(22, d / (fl * 1.12)); }
+    else v = Math.min(24, Math.sqrt(3.2 * 3.2 + 2 * FR * d));
+    if (p.isGK && p.hands && !lob) v = Math.min(v, 17);
+    v *= 1 + U.randn() * 0.035 * Math.min(2, err / 3);
+    this.kick(p, Math.cos(ang) * v, Math.sin(ang) * v, vz, 'pass', target);
+  }
+  shoot(p, pw, ty, lvMul) {
+    const b = this.ball, o = this.other(p.t);
+    const gx = p.t.dir > 0 ? PITCH.L : 0;
+    const d = U.dist(b.x, b.y, gx, ty);
+    const inBox = inBoxF(this.fx(o, b.x), b.y);
+    let ang = Math.atan2(ty - b.y, gx - b.x);
+    let e = 1.2 + (100 - this.stat(p, 'sho')) * 0.1;
+    e *= 1 + d / 24;
+    e *= this.wfMul(p, ang);
+    if (p.stam < 50) e *= 1.1;
+    if (inBox && p.tr.has('피니셔')) e *= 0.75;
+    if (!inBox && p.tr.has('중거리포')) e *= 0.8;
+    if (Math.abs(U.angDiff(ang, p.face)) > 1.7) e *= 1.6;
+    if (this.pressure(p) < 1.3) e *= 1.2;
+    e *= lvMul;
+    ang += U.randn() * e * Math.PI / 180;
+    let v = 12 + pw * 16;
+    if (!inBox && p.tr.has('중거리포')) v *= 1.15;
+    v *= 1 + U.randn() * 0.03;
+    let vz = 0.4 + pw * 2.2 + (pw > 0.85 ? (pw - 0.85) * 40 : 0) + U.randn() * 0.25;
+    vz = Math.max(0.1, vz);
+    this.kick(p, Math.cos(ang) * v, Math.sin(ang) * v, vz, 'shot', null);
+    this.stats.shots[p.t.i]++;
+    const g = this.gk(o);
+    if (g) {
+      let r = 0.2 + (90 - g.s.rea) / 250;
+      r *= Math.pow(this.lvOf(o).react / 0.32, 0.4);
+      if (g.tr.has('반사신경') && d < 9) r *= 0.85;
+      g.react = Math.max(0.08, r);
+    }
+  }
+  kick(p, vx, vy, vz, type, target) {
+    const b = this.ball;
+    b.owner = null; p.hands = false;
+    b.vx = vx; b.vy = vy; b.vz = vz; if (vz > 0) b.z = Math.max(b.z, 0.02);
+    b.last = p; b.passer = type === 'pass' ? p : null; b.target = target || null;
+    b.shot = type === 'shot' ? { by: p } : null;
+    b.wasShot = type === 'shot';
+    b.tested.clear(); b.kt = 0;
+    p.kcd = 0.28; p.carryT = 0;
+    if (type === 'pass') this.stats.passes[p.t.i]++;
+    if (this.phase === 'restart') { this.phase = 'play'; this.rs = null; }
+    this.sfx('kick', Math.hypot(vx, vy));
+  }
+
+  // ───── 태클 ─────
+  tackleRange(p) { return (p.tr.has('철벽') ? 1.2 : 1) + this.stat(p, 'def') / 500; }
+  isFront(p, c) { return Math.abs(U.angDiff(Math.atan2(p.y - c.y, p.x - c.x), c.face)) < 2.1; }
+  tackle(p) {
+    const b = this.ball, c = b.owner;
+    if (p.state !== 'ok' || p.kcd > 0 || this.phase !== 'play') return;
+    p.kcd = 0.3; p.slide = 0.35;
+    const a = Math.atan2(b.y - p.y, b.x - p.x);
+    p.face = a; p.vx += Math.cos(a) * 3.5; p.vy += Math.sin(a) * 3.5;
+    this.sfx('tackle');
+    const fallT = p.tr.has('철벽') ? 0.6 : 1.0;
+    if (!c || c.t === p.t) {
+      if (!c && U.dist(p.x, p.y, b.x, b.y) < 1.1 && b.z < 0.5) {
+        b.vx = Math.cos(a) * 5; b.vy = Math.sin(a) * 5; b.last = p; b.target = b.passer = b.shot = null; b.tested.clear();
+        p.state = 'frz'; p.st = 0.6;
+      } else { p.state = 'fall'; p.st = fallT; }
+      return;
+    }
+    const d = U.dist(p.x, p.y, b.x, b.y);
+    const ok = !c.hands && d <= this.tackleRange(p) && this.isFront(p, c);
+    const pr = 0.55 + (this.stat(p, 'def') - this.stat(c, 'drb')) / 150 - (c.tr.has('몸싸움 장사') ? 0.25 : 0) + (b.gap - 0.45) * 0.6;
+    if (ok && Math.random() < U.clamp(pr, 0.08, 0.95)) {
+      const ad = a + (Math.random() < .5 ? 1 : -1) * (0.5 + Math.random() * 0.8);
+      const sp = 3 + Math.random() * 2.5;
+      b.owner = null; b.vx = Math.cos(ad) * sp; b.vy = Math.sin(ad) * sp; b.vz = 0;
+      b.last = p; b.passer = b.target = b.shot = null; b.tested.clear(); b.kt = 0;
+      p.state = 'frz'; p.st = 0.6;
+      c.state = 'stum'; c.st = 0.45; c.kcd = 0.45; c.carryT = 0;
+      this.stats.tackles[p.t.i]++;
+      this.ev.push({ type: 'tackle', ok: true, team: p.t.i, x: b.x, y: b.y });
+    } else {
+      p.state = 'fall'; p.st = fallT;
+      this.ev.push({ type: 'tackle', ok: false, team: p.t.i, x: p.x, y: p.y });
+    }
+  }
+  aiTackle(p, dt) {
+    const b = this.ball, c = b.owner;
+    if (!c || c.hands || p.kcd > 0 || p.state !== 'ok') return;
+    const d = U.dist(p.x, p.y, b.x, b.y);
+    const range = this.tackleRange(p);
+    if (d > range * 1.15) return;
+    const lv = this.lvOf(p.t);
+    let rate = lv.tackleRate * (p.t.pressers.includes(p) ? 1 : 0.5);
+    if (!this.isFront(p, c)) rate *= (p.t.i === 1 && this.level <= 2) ? 0.3 : 0.04;
+    if (d > range) rate *= 0.15;
+    if (Math.random() < rate * dt) this.tackle(p);
+  }
+
+  // ───── AI ─────
+  aiManager(dt) {
+    this.amT -= dt; if (this.amT > 0) return; this.amT = 4;
+    const ts = this.mode === 'manager' || this.auto ? [this.teams[1]] : [this.teams[1]];
+    for (const t of ts) {
+      if (!t.subs.length && this.phase !== 'goal') {
+        const tired = t.players.filter((p) => !p.isGK && p.stam < 48).sort((a, c) => a.stam - c.stam)[0];
+        if (tired) {
+          const cand = t.bench.map((i) => playerInfo(t.code, i)).filter((i) => !i.isGK)
+            .map((info) => ({ info, st: t.stam[info.idx] != null ? t.stam[info.idx] : (t.cond[info.idx] != null ? t.cond[info.idx] : 100) }))
+            .filter((c) => c.st > tired.stam + 15)
+            .sort((a, c) => ((c.info.pos === tired.info.pos) - (a.info.pos === tired.info.pos)) || c.info.ovr - a.info.ovr)[0];
+          if (cand) t.subs.push({ out: tired.idx, in: cand.info.idx });
+        }
+      }
+      if (this.half === 2 && this.clock < 45 && t.orderCd <= 0) {
+        const diff = this.score[t.i] - this.score[1 - t.i];
+        if (diff < 0) this.issueOrder(t, 'attack');
+        else if (diff > 0 && this.clock < 30) this.issueOrder(t, 'drop');
+      }
+    }
+  }
+  issueOrder(t, id) {
+    if (t.orderCd > 0) return false;
+    t.order = id; t.orderT = 12; t.orderCd = 15;
+    this.ev.push({ type: 'order', team: t.i, id });
+    return true;
+  }
+  aiUpdate(dt) {
+    const b = this.ball;
+    for (const p of this.ps) {
+      if (p === this.ctrl && !this.auto) continue;
+      if (p.runT > 0) p.runT -= dt;
+      if (p.state !== 'ok') { p.mx = p.my = 0; continue; }
+      const lv = this.lvOf(p.t);
+      if (b.owner === p) {
+        p.carryT += dt; p.decT -= dt;
+        if (this.phase === 'restart') {
+          p.mx = p.my = 0;
+          if (this.rs && this.rs.ready && this.rs.t0 > 0.9 && p.decT <= 0) this.restartKick(p);
+          continue;
+        }
+        if (p.ctl > 0) continue;
+        if (p.hands) { p.mx = p.my = 0; if (p.decT <= 0) this.gkDistribute(p); continue; }
+        if (p.isGK) { if (p.decT <= 0) this.gkDistribute(p); continue; }
+        if (this.pressure(p) < 1.1 && p.decT > lv.react * 0.5) p.decT = lv.react * 0.5;
+        if (p.y < 1.2 || p.y > 20.8 || this.fx(p.t, p.x) > 42.5) p.decT = Math.min(p.decT, 0.05);
+        if (p.decT <= 0) this.decideCarrier(p);
+        continue;
+      }
+      if (p.isGK) { this.gkUpdate(p, dt); this.steer(p); this.gkSmother(p, dt); continue; }
+      if (this.phase === 'restart' && this.rs && this.rs.type === 'kickoff') { p.mx = p.my = 0; continue; }
+      // 받을 공·루즈볼은 매 프레임 추적
+      if (!b.owner && this.phase === 'play' && (b.target === p || (p.t.ph !== 'att' && p.t.chaser === p) || (p.t.ph === 'att' && !b.target && p.t.chaser === p))) {
+        const [tx, ty] = b.target === p ? this.receiveTarget(p) : this.predBall(0.45);
+        p.tx = tx; p.ty = ty;
+        p.spr = U.dist(p.x, p.y, tx, ty) > 2.5 && p.gauge > 0.2;
+        this.steer(p);
+        continue;
+      }
+      p.aiT -= dt;
+      if (p.aiT <= 0) { p.aiT = lv.react * (0.4 + Math.random() * 0.3); this.think(p); }
+      this.steer(p);
+      if (b.owner && b.owner.t !== p.t && this.phase === 'play') this.aiTackle(p, dt);
+    }
+  }
+  steer(p) {
+    const dx = p.tx - p.x, dy = p.ty - p.y, d = Math.hypot(dx, dy);
+    if (d < 0.15) { p.mx = p.my = 0; return; }
+    const mg = Math.min(1, d / 1.2);
+    p.mx = dx / d * mg; p.my = dy / d * mg;
+  }
+  receiveTarget(p) {
+    const b = this.ball;
+    const sp = Math.hypot(b.vx, b.vy);
+    if (sp < 0.5) return [b.x, b.y];
+    const ux = b.vx / sp, uy = b.vy / sp;
+    if (b.z > 0.5) {
+      const tl = (b.vz + Math.sqrt(b.vz * b.vz + 19.6 * b.z)) / 9.8;
+      return [U.clamp(b.x + b.vx * tl, 0, 44), U.clamp(b.y + b.vy * tl, 0, 22)];
+    }
+    let t = (p.x - b.x) * ux + (p.y - b.y) * uy;
+    t = Math.min(Math.max(t, 0.5), sp * sp / (2 * FR));
+    return [b.x + ux * t, b.y + uy * t];
+  }
+  formPos(p) {
+    const t = p.t, b = this.ball, S = STYLES[t.style], ord = t.order;
+    const F = FORMATIONS[t.formation].slots[p.slot] || [.3, .6, .5];
+    const bf = this.fx(t, b.x);
+    let af, w;
+    if (t.ph === 'att') {
+      af = U.clamp(0.3 + bf / 44 * 0.85, 0.25, 1) + (ord === 'attack' ? 0.25 : ord === 'keep' ? -0.05 : 0);
+      w = S.width * 1.05;
+    } else if (t.ph === 'def') {
+      af = U.clamp(bf / 44 * 0.55 - 0.05 + S.line, 0, 0.7) + (ord === 'drop' ? -0.25 : ord === 'press' ? 0.15 : 0);
+      w = S.width * 0.9 * (ord === 'drop' ? 0.85 : 1);
+    } else { af = U.clamp(bf / 44 * 0.7, 0.1, 0.8); w = S.width; }
+    af = U.clamp(af, 0, 1.15);
+    let f = U.lerp(F[0], F[1], af) * 44;
+    let y = 11 + (F[2] - 0.5) * 22 * w * 0.95;
+    y += (b.y - y) * (t.ph === 'def' ? 0.35 : 0.18);
+    if (t.ph === 'def') f = Math.min(f, bf - 1.5 + (F[0] > 0.4 ? 4 : 0));
+    f = U.clamp(f, 2, 42.5); y = U.clamp(y, 1, 21);
+    return [this.wx(t, f), y];
+  }
+  think(p) {
+    const t = p.t, b = this.ball, o = this.other(t), S = STYLES[t.style];
+    if (this.phase === 'restart') return this.thinkRestart(p);
+    p.spr = false;
+    let [tx, ty] = this.formPos(p);
+    if (t.ph === 'att') {
+      const F = FORMATIONS[t.formation].slots[p.slot] || [0, 0, 0];
+      if (p.runT > 0) { tx = p.tx; ty = p.ty; p.spr = p.gauge > 0.2; }
+      else if (t.supporter === p) { [tx, ty] = this.supportPos(p); p.spr = U.dist(p.x, p.y, tx, ty) > 5 && p.gauge > 0.4; }
+      else if (b.owner && b.owner !== p && (F[1] >= 0.75 || p.tr.has('침투 장인'))) {
+        const chance = 0.12 * (p.tr.has('침투 장인') ? 2 : 1) * (S.counter ? 1.4 : 1) * (t.order === 'attack' ? 1.5 : 1);
+        if (Math.random() < chance) {
+          let deep = 0;
+          for (const q of o.players) if (!q.isGK) deep = Math.max(deep, this.fx(t, q.x));
+          const f = Math.min(41, Math.max(this.fx(t, p.x) + 2, deep + 3));
+          tx = this.wx(t, f); ty = U.clamp(p.y + (11 - p.y) * 0.4 + U.randn() * 2, 2, 20);
+          p.runT = 1.4 + Math.random() * 0.6; p.spr = true;
+        }
+      }
+    } else if (t.ph === 'def') {
+      if (t.pressers.includes(p) && b.owner) {
+        const ogx = t.dir > 0 ? 0 : 44;
+        const ux = ogx - b.x, uy = 11 - b.y, L = Math.hypot(ux, uy) || 1;
+        tx = b.x + ux / L * 0.9; ty = b.y + uy / L * 0.9;
+        p.spr = U.dist(p.x, p.y, tx, ty) > 3 && p.gauge > 0.3;
+      } else if (!b.owner && b.target && b.target.t !== t) {
+        tx = b.target.x; ty = b.target.y; p.spr = true;
+      } else {
+        // 마킹: 내 자리 근처 상대
+        let mk = null, md = 7;
+        for (const q of o.players) {
+          if (q.isGK || q === b.owner) continue;
+          const d = U.dist(tx, ty, q.x, q.y);
+          if (d < md) { md = d; mk = q; }
+        }
+        if (mk) {
+          const ogx = t.dir > 0 ? 0 : 44;
+          const ux = ogx - mk.x, uy = 11 - mk.y, L = Math.hypot(ux, uy) || 1;
+          let gx = mk.x + ux / L * 1.6, gy = mk.y + uy / L * 1.6;
+          if (p.tr.has('커버 장인') && b.owner) { gx = U.lerp(b.x, mk.x, 0.6); gy = U.lerp(b.y, mk.y, 0.6); }
+          tx = U.lerp(tx, gx, 0.55); ty = U.lerp(ty, gy, 0.55);
+        }
+      }
+    }
+    // 동료와 간격
+    for (const q of t.players) {
+      if (q === p || q.isGK) continue;
+      const dx = tx - q.x, dy = ty - q.y, d = Math.hypot(dx, dy);
+      if (d < 2.5 && d > 0.01) { tx += dx / d * (2.5 - d) * 0.6; ty += dy / d * (2.5 - d) * 0.6; }
+    }
+    p.tx = U.clamp(tx, 0.3, 43.7); p.ty = U.clamp(ty, 0.3, 21.7);
+  }
+  thinkRestart(p) {
+    const rs = this.rs, b = this.ball;
+    if (!rs) return;
+    let [tx, ty] = this.formPos(p);
+    if (p === rs.taker) { tx = b.x; ty = b.y; }
+    else if (p.t === rs.t && p.t.supporter === p) { [tx, ty] = this.supportPos(p); }
+    if (p.t !== rs.t) {
+      const d = U.dist(tx, ty, b.x, b.y);
+      if (d < 4) { const k = 4 / Math.max(d, 0.01); tx = b.x + (tx - b.x) * k; ty = b.y + (ty - b.y) * k; }
+    }
+    p.tx = U.clamp(tx, 0.3, 43.7); p.ty = U.clamp(ty, 0.3, 21.7); p.spr = false;
+  }
+  supportPos(p) {
+    const t = p.t, c = this.ball.owner || p, o = this.other(t);
+    const gx = t.dir > 0 ? 44 : 0;
+    const base = Math.atan2(11 - c.y, gx - c.x);
+    let best = [p.x, p.y], bs = -9;
+    for (const off of [-70, -40, -15, 15, 40, 70, 110, -110]) {
+      const a = base + off * Math.PI / 180;
+      const x = c.x + Math.cos(a) * 6.5, y = c.y + Math.sin(a) * 6.5;
+      if (x < 1 || x > 43 || y < 1 || y > 21) continue;
+      let od = 9;
+      for (const q of o.players) od = Math.min(od, U.dist(x, y, q.x, q.y));
+      let lane = 9;
+      for (const q of o.players) { const s = segDist(q.x, q.y, c.x, c.y, x, y); if (s.t > .1 && s.t < .95) lane = Math.min(lane, s.d); }
+      const prog = (this.fx(t, x) - this.fx(t, c.x)) / 10;
+      const sc = Math.min(od, 5) / 5 + Math.min(lane, 2.5) / 2.5 * 0.6 + prog * 0.25 - U.dist(p.x, p.y, x, y) / 25;
+      if (sc > bs) { bs = sc; best = [x, y]; }
+    }
+    return best;
+  }
+  laneOpen(p, m, o) {
+    let md = 9;
+    for (const q of o.players) {
+      const s = segDist(q.x, q.y, p.x, p.y, m.x, m.y);
+      if (s.t > 0.08 && s.t < 0.95) md = Math.min(md, s.d);
+    }
+    return U.clamp((md - 0.5) / 2, 0, 1);
+  }
+  nearestOpp(m, o) { let d = 99; for (const q of o.players) d = Math.min(d, U.dist(m.x, m.y, q.x, q.y)); return d; }
+  spaceAhead(p, o) {
+    const gx = p.t.dir > 0 ? 44 : 0;
+    const a = Math.atan2(11 - p.y, gx - p.x);
+    let d = 10;
+    for (const q of o.players) {
+      const dq = U.dist(p.x, p.y, q.x, q.y);
+      if (Math.abs(U.angDiff(Math.atan2(q.y - p.y, q.x - p.x), a)) < 0.9) d = Math.min(d, dq);
+    }
+    return d;
+  }
+  shotQ(p) {
+    const o = this.other(p.t), b = this.ball, gx = p.t.dir > 0 ? 44 : 0;
+    const d = U.dist(b.x, b.y, gx, 11);
+    if (d > 20) return 0;
+    const a1 = Math.atan2(9.5 - b.y, gx - b.x), a2 = Math.atan2(12.5 - b.y, gx - b.x);
+    const open = Math.abs(U.angDiff(a1, a2));
+    let q = Math.min(1, open / 0.35) * U.clamp(1.15 - d / 17, 0, 1) * (0.6 + this.stat(p, 'sho') / 250);
+    for (const q2 of o.players) {
+      if (q2.isGK) continue;
+      const s = segDist(q2.x, q2.y, b.x, b.y, gx, 11);
+      if (s.d < 0.9 && s.t > 0.03) q *= 0.55;
+    }
+    const inBox = inBoxF(this.fx(o, b.x), b.y);
+    if (!inBox && p.tr.has('중거리포')) q *= 1.25;
+    if (inBox && p.tr.has('피니셔')) q *= 1.1;
+    return q;
+  }
+  aiShotAim(p) {
+    const o = this.other(p.t), g = this.gk(o);
+    const lvl = p.t.i === 1 || this.auto ? this.level : 3;
+    let ty = g && g.y > 11 ? 9.5 + 0.45 + Math.random() * 0.5 : 12.5 - 0.45 - Math.random() * 0.5;
+    ty = U.lerp(ty, 11, (5 - lvl) * 0.08);
+    return ty;
+  }
+  decideCarrier(p) {
+    const t = p.t, o = this.other(t), lv = this.lvOf(t), S = STYLES[t.style], ord = t.order;
+    const thr = 0.37 + S.shoot + lv.shoot + (ord === 'attack' ? -0.06 : ord === 'keep' ? 0.12 : 0) - Math.min(0.15, p.carryT * 0.04);
+    const q = this.shotQ(p);
+    if (q > thr) {
+      const lvl = t.i === 1 || this.auto ? this.level : 3;
+      const pw = U.clamp(0.62 + Math.random() * 0.22 + (lvl - 3) * 0.02, 0.4, 0.86);
+      this.shoot(p, pw, this.aiShotAim(p), Math.sqrt(lv.passErr));
+      return;
+    }
+    const pr = this.pressure(p);
+    let best = null, bs = -9;
+    for (const m of t.players) {
+      if (m === p) continue;
+      const d = U.dist(p.x, p.y, m.x, m.y);
+      if (d < 2.5 || d > 30) continue;
+      if (m.isGK && pr > 2) continue;
+      const lane = this.laneOpen(p, m, o);
+      const space = U.clamp((this.nearestOpp(m, o) - 0.8) / 4, 0, 1);
+      const prog = (this.fx(t, m.x) - this.fx(t, p.x)) / 12;
+      let sc = 0.4 * lane + 0.3 * space + prog * S.fwd * (ord === 'attack' ? 1.4 : ord === 'keep' ? 0.5 : 1) - (d > 18 ? (d - 18) / 15 : 0);
+      if (S.wing && (m.y < 5 || m.y > 17)) sc += S.wing * 0.6;
+      if (m.isGK) sc -= 0.35;
+      if (m.runT > 0) sc += 0.1;
+      sc += S.safe * lane * (ord === 'keep' ? 1.5 : 1);
+      sc += U.randn() * 0.06 * lv.passErr;
+      if (sc > bs) { bs = sc; best = m; }
+    }
+    const ahead = this.spaceAhead(p, o);
+    let ds = U.clamp(ahead / 6, 0, 1) * 0.55 * (this.stat(p, 'drb') / 78) * S.drib;
+    if (pr < 1.4) ds *= 0.5;
+    if (ord === 'keep') ds *= 0.6;
+    if (p.carryT > 2.5) ds *= 0.5;
+    if (best && bs > ds && bs > 0.2) {
+      const lob = this.laneOpen(p, best, o) < 0.35 && U.dist(p.x, p.y, best.x, best.y) > 9 && Math.random() < 0.6 * S.lob;
+      this.passTo(p, best, lob, lv.passErr);
+      return;
+    }
+    this.setDribble(p, ahead);
+    p.decT = 0.25 + Math.random() * 0.3;
+  }
+  setDribble(p, ahead) {
+    const t = p.t, o = this.other(t), S = STYLES[t.style], gx = t.dir > 0 ? 44 : 0;
+    let dx = gx - p.x, dy = 11 - p.y;
+    const L = Math.hypot(dx, dy) || 1; dx /= L; dy /= L;
+    if ((S.wing || p.tr.has('측면 돌파')) && this.fx(t, p.x) < 34 && (p.y < 6 || p.y > 16)) { dx = t.dir; dy *= 0.2; }
+    let ax = dx, ay = dy;
+    for (const q of o.players) {
+      const rx = q.x - p.x, ry = q.y - p.y, d = Math.hypot(rx, ry);
+      if (d > 4.5 || d < 0.01) continue;
+      if ((rx * dx + ry * dy) / d < -0.2) continue;
+      const cross = rx * -dy + ry * dx;
+      const w = (4.5 - d) / 4.5 * 1.2;
+      if (cross > 0) { ax += dy * w; ay += -dx * w; } else { ax += -dy * w; ay += dx * w; }
+    }
+    if (p.y < 2 && ay < 0) ay = 0.3;
+    if (p.y > 20 && ay > 0) ay = -0.3;
+    const M = Math.hypot(ax, ay) || 1;
+    p.mx = ax / M; p.my = ay / M;
+    p.spr = ahead > 5 && p.gauge > 0.3 && (S.counter || p.tr.has('스피드스타') || Math.random() < 0.4);
+  }
+  restartKick(p) {
+    const t = p.t, o = this.other(t), lv = this.lvOf(t);
+    if (p.isGK) return this.gkDistribute(p);
+    let best = null, bs = -9;
+    for (const m of t.players) {
+      if (m === p || m.isGK) continue;
+      const d = U.dist(p.x, p.y, m.x, m.y);
+      if (d < 2 || d > 26) continue;
+      const sc = this.laneOpen(p, m, o) * 0.5 + U.clamp((this.nearestOpp(m, o) - 0.8) / 4, 0, 1) * 0.4 + (this.fx(t, m.x) - this.fx(t, p.x)) / 30 + Math.random() * 0.1;
+      if (sc > bs) { bs = sc; best = m; }
+    }
+    if (!best) best = t.players.find((m) => m !== p);
+    this.passTo(p, best, false, lv.passErr);
+  }
+  gkDistribute(p) {
+    const t = p.t, o = this.other(t), lv = this.lvOf(t);
+    const maxD = p.tr.has('롱킥 키퍼') ? 32 : 24;
+    let best = null, bs = -9;
+    for (const m of t.players) {
+      if (m === p) continue;
+      const d = U.dist(p.x, p.y, m.x, m.y);
+      if (d > maxD || d < 3) continue;
+      const sc = this.laneOpen(p, m, o) * 0.45 + U.clamp((this.nearestOpp(m, o) - 1) / 4, 0, 1) * 0.45 + this.fx(t, m.x) / 44 * 0.4 + Math.random() * 0.1;
+      if (sc > bs) { bs = sc; best = m; }
+    }
+    if (!best) {
+      let bd = 1e9;
+      for (const m of t.players) { if (m === p) continue; const d = U.dist(p.x, p.y, m.x, m.y); if (d < bd) { bd = d; best = m; } }
+    }
+    const lob = this.laneOpen(p, best, o) < 0.4 && U.dist(p.x, p.y, best.x, best.y) > 12;
+    p.hands = false;
+    this.passTo(p, best, lob, lv.passErr);
+  }
+  // 박스 안에서 드리블하는 상대에게 몸을 던져 공 잡기
+  gkSmother(p, dt) {
+    const b = this.ball, c = b.owner;
+    if (!c || c.t === p.t || p.state !== 'ok' || p.kcd > 0 || this.phase !== 'play') return;
+    if (!inBoxF(this.fx(p.t, b.x), b.y)) return;
+    const d = U.dist(p.x, p.y, b.x, b.y);
+    if (d > 1.15) return;
+    const lv = this.lvOf(p.t);
+    if (Math.random() > (2.2 + lv.gk * 10) * dt) return;
+    p.kcd = 0.3;
+    p.dive = { t: 0.5, side: Math.sign(b.y - p.y) || 1 };
+    const pr = 0.5 + (p.s.rea - this.stat(c, 'drb')) / 150 + lv.gk + (b.gap - 0.45) * 0.5;
+    if (Math.random() < U.clamp(pr, 0.15, 0.9)) {
+      c.state = 'stum'; c.st = 0.4; c.kcd = 0.4;
+      this.gainBall(p);
+      this.ev.push({ type: 'save', team: p.t.i });
+    } else { p.state = 'fall'; p.st = 0.8; }
+  }
+  gkUpdate(p, dt) {
+    const t = p.t, b = this.ball, o = this.other(t), ogx = t.dir > 0 ? 0 : 44;
+    p.spr = false;
+    const bf = this.fx(t, b.x);
+    const sp = Math.hypot(b.vx, b.vy);
+    const toward = !b.owner && (ogx - b.x) * b.vx > 0;
+    if (toward && sp > 8 && bf < 22) {
+      if (p.react > 0) { p.react -= dt; p.tx = p.x; p.ty = p.y; p.diving = false; return; }
+      if (Math.abs(b.vx) > 0.1) {
+        const tt = (p.x - b.x) / b.vx;
+        if (tt > 0) { p.tx = p.x; p.ty = U.clamp(b.y + b.vy * tt, 8.4, 13.6); p.diving = true; return; }
+      }
+    }
+    p.diving = false; p.react = 0;
+    const sweep = p.tr.has('스위퍼 키퍼') ? 1.3 : 1;
+    if (!b.owner && bf < 6 * sweep && sp < 14 && (inBoxF(bf, b.y) || sweep > 1)) {
+      const oc = o.chaser, dg = U.dist(p.x, p.y, b.x, b.y), dOp = oc ? U.dist(oc.x, oc.y, b.x, b.y) : 99;
+      if (dg < dOp + 1) { const [px, py] = this.predBall(0.25); p.tx = px; p.ty = py; p.spr = true; return; }
+    }
+    let ax = b.x - ogx, ay = b.y - 11;
+    const L = Math.hypot(ax, ay) || 1;
+    let dd = U.clamp(0.5 + L * 0.06, 0.5, 1.8);
+    if (t.ph === 'att') dd *= 1.6;
+    if (b.owner && b.owner.t !== t && bf < 9 * sweep && L < 10 * sweep) dd = Math.min(L - 1.2, 2.2 * sweep);
+    let tx = ogx + ax / L * dd, ty = 11 + ay / L * dd;
+    if (t.dir > 0) tx = Math.max(0.4, tx); else tx = Math.min(43.6, tx);
+    p.tx = tx; p.ty = U.clamp(ty, 9.2, 12.8);
+  }
+
+  // ───── 이동 ─────
+  movePlayers(dt) {
+    const b = this.ball;
+    for (const p of this.ps) {
+      if (p.kcd > 0) p.kcd -= dt;
+      if (p.ctl > 0) p.ctl -= dt;
+      if (p.slide > 0) p.slide -= dt;
+      if (p.dive) { p.dive.t -= dt; if (p.dive.t <= 0) p.dive = null; }
+      if (p.state !== 'ok') {
+        p.st -= dt; if (p.st <= 0) p.state = 'ok';
+        const k = Math.pow(0.03, dt); p.vx *= k; p.vy *= k;
+        p.x += p.vx * dt; p.y += p.vy * dt;
+        p.sprinting = false;
+        continue;
+      }
+      let mx = p.mx, my = p.my;
+      const m = Math.hypot(mx, my);
+      if (m > 1) { mx /= m; my /= m; }
+      if (this.phase === 'restart' && this.rs && this.rs.taker === p && this.rs.ready) { mx = 0; my = 0; }
+      const want = p.spr && m > 0.3;
+      if (p.glock && p.gauge > 0.25) p.glock = false;
+      const sprinting = want && !p.glock && p.gauge > 0;
+      p.sprinting = sprinting;
+      const iron = p.tr.has('강철 체력');
+      if (sprinting) { p.gauge -= dt * 0.24 * (iron ? 0.65 : 1); if (p.gauge <= 0) { p.gauge = 0; p.glock = true; } }
+      else p.gauge = Math.min(1, p.gauge + dt * 0.15 * (iron ? 1.2 : 1) * (0.4 + p.stam / 160));
+      const sp0 = Math.hypot(p.vx, p.vy);
+      if (!p.isGK) {
+        let dr = 0.12 + (sp0 > 3 ? 0.06 : 0) + (sprinting ? 0.5 : 0);
+        dr *= 1.3 - this.stat(p, 'sta') / 200;
+        if (iron) dr *= 0.65;
+        if (p.t.captain) dr *= 0.9;
+        if (p.tr.has('압박 장인') && p.t.pressers.includes(p)) dr *= 0.7;
+        p.stam = Math.max(5, p.stam - dr * dt);
+      } else p.stam = Math.max(5, p.stam - 0.03 * dt);
+      const vmax = this.maxSpd(p, sprinting);
+      const dvx = mx * vmax - p.vx, dvy = my * vmax - p.vy, dv = Math.hypot(dvx, dvy);
+      const acc = (p.isGK ? 22 : 16) * (sprinting && p.tr.has('스피드스타') ? 1.6 : 1) * dt;
+      if (dv > acc) { p.vx += dvx / dv * acc; p.vy += dvy / dv * acc; } else { p.vx += dvx; p.vy += dvy; }
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      const sp = Math.hypot(p.vx, p.vy);
+      let tf = null;
+      if (p.aimFace != null && sp < 0.6) tf = p.aimFace;
+      else if (sp > 0.4) tf = Math.atan2(p.vy, p.vx);
+      else if (b.owner !== p && !(p === this.ctrl && !this.auto)) tf = Math.atan2(b.y - p.y, b.x - p.x);
+      if (tf != null) {
+        const turn = (b.owner === p ? (p.tr.has('드리블 마술사') ? 11 : 8) : 12) * dt;
+        const da = U.angDiff(tf, p.face);
+        p.face += U.clamp(da, -turn, turn);
+      }
+      p.run += sp * dt * 2.6;
+      p.x = U.clamp(p.x, -0.8, 44.8); p.y = U.clamp(p.y, -0.8, 22.8);
+    }
+    // 겹침 방지
+    const ps = this.ps;
+    for (let i = 0; i < ps.length; i++) {
+      for (let j = i + 1; j < ps.length; j++) {
+        const a = ps[i], c = ps[j];
+        const dx = c.x - a.x, dy = c.y - a.y, d = Math.hypot(dx, dy);
+        if (d < 0.72 && d > 0.001) {
+          const push = (0.72 - d) / 2;
+          a.x -= dx / d * push; a.y -= dy / d * push; c.x += dx / d * push; c.y += dy / d * push;
+        }
+      }
+    }
+  }
+
+  // ───── 공 ─────
+  updateBall(dt) {
+    const b = this.ball;
+    if (b.owner) {
+      const p = b.owner;
+      if (p.hands) {
+        b.x = p.x + Math.cos(p.face) * 0.3; b.y = p.y + Math.sin(p.face) * 0.3; b.z = 0.7;
+        b.vx = p.vx; b.vy = p.vy; b.vz = 0; return;
+      }
+      const sp = Math.hypot(p.vx, p.vy);
+      let amp = 0.16 + (92 - this.stat(p, 'drb')) / 260;
+      if (p.sprinting) amp *= 1.75;
+      if (p.tr.has('드리블 마술사')) amp *= 0.7;
+      if (p.tr.has('측면 돌파') && (p.y < 4 || p.y > 18)) amp *= 0.85;
+      for (const q of this.other(p.t).players) if (q.tr.has('압박 장인') && U.dist(p.x, p.y, q.x, q.y) < 2.2) { amp *= 1.15; break; }
+      const sf = Math.min(1, sp / 5);
+      b.ph += dt * (4 + sp * 1.8);
+      const gap = 0.3 + amp * (0.5 + 0.5 * Math.sin(b.ph)) * (0.25 + 0.75 * sf);
+      b.gap = gap;
+      const tx = p.x + Math.cos(p.face) * gap, ty = p.y + Math.sin(p.face) * gap;
+      const k = 1 - Math.exp(-22 * dt);
+      b.x += (tx - b.x) * k; b.y += (ty - b.y) * k; b.z = 0;
+      b.vx = p.vx; b.vy = p.vy; b.vz = 0;
+      b.roll += sp * dt;
+      if (this.phase === 'play') this.boundCheck(b.x);
+      return;
+    }
+    b.kt += dt;
+    const px = b.x;
+    if (b.z > 0 || b.vz > 0) {
+      b.vz -= 9.8 * dt; b.z += b.vz * dt;
+      const dr = Math.pow(0.86, dt); b.vx *= dr; b.vy *= dr;
+      if (b.z <= 0) {
+        b.z = 0;
+        if (b.vz < -1.5) { b.vz = -b.vz * 0.45; b.vx *= 0.86; b.vy *= 0.86; } else b.vz = 0;
+      }
+    } else {
+      const sp = Math.hypot(b.vx, b.vy);
+      if (sp > 0) { const ns = Math.max(0, sp - FR * dt); b.vx *= ns / sp; b.vy *= ns / sp; }
+    }
+    b.x += b.vx * dt; b.y += b.vy * dt;
+    b.roll += Math.hypot(b.vx, b.vy) * dt;
+    if (b.shot && Math.hypot(b.vx, b.vy) < 4) b.shot = null;
+    if (b.target && b.kt > 3) b.target = null;
+    if (this.phase !== 'play' && this.phase !== 'restart') return;
+    this.gkCheck(px);
+    if (!b.owner) this.blockCheck();
+    if (!b.owner) this.pickupCheck();
+    if (!b.owner) this.boundCheck(px);
+  }
+  gkCheck(px) {
+    const b = this.ball;
+    if (b.owner) return;
+    for (const t of this.teams) {
+      const g = this.gk(t);
+      if (!g || g.state !== 'ok' || g.kcd > 0) continue;
+      const ogx = t.dir > 0 ? 0 : 44;
+      if ((ogx - b.x) * b.vx <= 0) continue;
+      if ((px - g.x) * (b.x - g.x) > 0) continue;
+      if (this.fx(t, b.x) > 8) continue;
+      const gap = Math.abs(b.y - g.y);
+      const reach = 1.0 + g.s.rea / 100 * 0.85;
+      const sp = Math.hypot(b.vx, b.vy);
+      if (b.shot && gap < reach + 1.2 && b.z < 2.8 && gap > 0.35) g.dive = { t: 0.6, side: Math.sign(b.y - g.y) || 1 };
+      if (gap > reach || b.z > 2.35) continue;
+      const lv = this.lvOf(t);
+      const isShot = !!b.shot;
+      const counted = !!b.wasShot;
+      let pr;
+      if (!isShot && sp < 20) pr = 0.97;
+      else pr = 0.95 - gap / reach * 0.55 - Math.max(0, sp - 15) / 28 - (b.z > 1.5 ? 0.1 : 0) + lv.gk + (g.s.gpos - 72) / 250;
+      if (Math.random() < pr) {
+        if (counted) { this.stats.onT[1 - t.i]++; b.wasShot = false; }
+        if (isShot) this.ev.push({ type: 'save', team: t.i });
+        b.x = px;
+        if (!isShot || sp < 17 || Math.random() < 0.3) {
+          b.shot = null; b.target = null;
+          this.gainBall(g);
+        } else {
+          b.vx = -b.vx * 0.3; b.vy = (Math.sign(b.y - g.y) || (Math.random() < .5 ? 1 : -1)) * (2 + Math.random() * 4) + U.randn();
+          b.vz = 1 + Math.random() * 2.5; b.z = Math.max(b.z, 0.2);
+          b.last = g; b.shot = null; b.target = null; b.passer = null; g.kcd = 0.5;
+          this.sfx('kick', 10);
+        }
+        return;
+      }
+    }
+  }
+  blockCheck() {
+    const b = this.ball;
+    if (!b.shot || b.z > 1.1) return;
+    const sh = b.shot.by;
+    for (const q of this.other(sh.t).players) {
+      if (q.isGK || q.state !== 'ok' || b.tested.has(q)) continue;
+      if (U.dist(q.x, q.y, b.x, b.y) < 0.5) {
+        b.tested.add(q);
+        if (Math.random() < 0.5) this.deflect(q, 0.45);
+      }
+    }
+  }
+  deflect(q, keep) {
+    const b = this.ball;
+    const sp = Math.hypot(b.vx, b.vy) * keep;
+    const a = Math.atan2(b.vy, b.vx) + U.randn() * 1.3 + (Math.random() < .3 ? Math.PI : 0);
+    b.vx = Math.cos(a) * sp; b.vy = Math.sin(a) * sp; b.vz = Math.random() * 2.2; b.z = Math.max(b.z, 0.05);
+    b.shot = null; b.target = null; b.passer = null; b.last = q; q.kcd = 0.2; b.wasShot = false;
+    this.sfx('kick', sp);
+  }
+  pickupCheck() {
+    const b = this.ball;
+    if (b.z > 2.4) return;
+    const sp = Math.hypot(b.vx, b.vy);
+    let best = null, bd = 9;
+    for (const p of this.ps) {
+      if (p.state !== 'ok' || p.kcd > 0) continue;
+      if (this.phase === 'restart' && (!this.rs || p !== this.rs.taker)) continue;
+      const gkHands = p.isGK && inBoxF(this.fx(p.t, b.x), b.y);
+      if (b.shot && p.isGK) continue;
+      const opp = b.last && b.last.t !== p.t;
+      const r = gkHands ? 0.85 : (p.tr.has('커버 장인') && opp ? 0.74 : 0.62);
+      const zmax = gkHands ? 2.3 : (p.tr.has('제공권') ? 1.7 : 0.95);
+      if (b.z > zmax) continue;
+      const d = U.dist(p.x, p.y, b.x, b.y);
+      if (d > r || d > bd) continue;
+      let ok;
+      if (b.target === p) ok = sp < 26;
+      else if (!opp) ok = sp < 20;
+      else ok = sp < 9 + this.stat(p, 'def') / 7.5 + (gkHands ? 10 : 0);
+      if (!ok) {
+        if (opp && !b.tested.has(p)) { b.tested.add(p); if (Math.random() < 0.4) { this.deflect(p, 0.5); return; } }
+        continue;
+      }
+      best = p; bd = d;
+    }
+    if (best) this.gainBall(best);
+  }
+  gainBall(p) {
+    const b = this.ball;
+    const wasTeam = b.owner ? b.owner.t : (b.last ? b.last.t : null);
+    if (b.last !== p) p.assist = (b.last && b.last.t === p.t && b.passer === b.last) ? b.last : null;
+    b.owner = p; b.z = 0; b.vz = 0; b.shot = null; b.wasShot = false; b.tested.clear();
+    b.last = p; b.target = null; b.passer = null;
+    p.ctl = p.tr.has('원터치') ? 0 : 0.15;
+    p.carryT = 0;
+    const lv = this.lvOf(p.t);
+    p.decT = lv.react * (0.6 + Math.random() * 0.6) * STYLES[p.t.style].tempo + p.ctl;
+    p.hands = p.isGK && inBoxF(this.fx(p.t, b.x), b.y);
+    if (p.hands) p.decT = 0.8 + Math.random() * 0.7;
+    if (!this.auto) {
+      if (p.t.i === 0 && !p.isGK) this.setCtrl(p);
+      else if (p.t.i === 1 && wasTeam !== p.t && this.time - this.lastSwitch > 0.3) { const n = this.nearestMine(null); if (n) this.setCtrl(n); }
+    }
+    if (this.phase === 'restart' && this.rs && p === this.rs.taker) { this.rs.ready = true; this.rs.t0 = 0; }
+  }
+  boundCheck(px) {
+    const b = this.ball;
+    if (b.y < -0.15 || b.y > 22.15) {
+      const t = b.last ? this.other(b.last.t) : this.teams[0];
+      return this.startRestart('kickin', t, U.clamp(b.x, 0.4, 43.6), b.y < 0 ? 0.05 : 21.95);
+    }
+    if (b.x < 0 || b.x > 44) {
+      const side = b.x < 0 ? 0 : 44;
+      // 골대·크로스바
+      const post = b.z < 2.1 && (Math.abs(b.y - 9.5) < 0.14 || Math.abs(b.y - 12.5) < 0.14);
+      const bar = b.y > 9.5 && b.y < 12.5 && Math.abs(b.z - 2.03) < 0.1;
+      if ((post || bar) && Math.abs(b.vx) > 2 && !b.owner) {
+        b.x = side === 0 ? 0.05 : 43.95; b.vx = -b.vx * 0.55; b.vy += U.randn() * 2;
+        if (bar) b.vz = -Math.abs(b.vz) * 0.5;
+        b.shot = null;
+        this.sfx('post'); this.ev.push({ type: 'post' });
+        return;
+      }
+      const def = this.teams.find((t) => (t.dir > 0 ? 0 : 44) === side);
+      const att = this.other(def);
+      if (b.y > 9.5 && b.y < 12.5 && b.z < 2) return this.scoreGoal(att, def);
+      if (b.last && b.last.t === def) return this.startRestart('corner', att, side === 0 ? 0.3 : 43.7, b.y < 11 ? 0.3 : 21.7);
+      return this.startRestart('goalkick', def, 0, 11);
+    }
+  }
+
+  // ───── 재개 ─────
+  startRestart(type, t, x, y) {
+    const b = this.ball;
+    b.owner = null; b.vx = b.vy = b.vz = 0; b.z = 0; b.shot = null; b.target = null; b.passer = null;
+    this.phase = 'restart';
+    this.chg = null; this.queued = null;
+    this.applySubs();
+    let taker;
+    if (type === 'goalkick') {
+      taker = this.gk(t);
+      const gx = t.dir > 0 ? 1.2 : 42.8;
+      taker.x = gx; taker.y = 11; taker.vx = taker.vy = 0; taker.state = 'ok';
+      taker.face = t.dir > 0 ? 0 : Math.PI;
+      b.x = gx; b.y = 11;
+      this.rs = { type, t, x: gx, y: 11, taker, t0: 0, ready: false };
+      this.gainBall(taker); taker.hands = true; taker.decT = 1.0 + Math.random() * 0.5;
+    } else {
+      b.x = x; b.y = y;
+      let bd = 1e9;
+      for (const p of t.players) { if (p.isGK) continue; const d = U.dist(p.x, p.y, x, y); if (d < bd) { bd = d; taker = p; } }
+      this.rs = { type, t, x, y, taker, t0: 0, ready: false };
+      if (t.i === 0 && !this.auto) this.setCtrl(taker);
+      for (const p of this.ps) p.aiT = 0;
+    }
+    this.sfx('whistle');
+    this.ev.push({ type: 'restart', kind: type, team: t.i });
+  }
+  updateRestart(dt) {
+    const rs = this.rs; if (!rs) return;
+    rs.t0 += dt;
+    const p = rs.taker, b = this.ball;
+    if (!rs.ready) {
+      const d = U.dist(p.x, p.y, b.x, b.y);
+      if (d < 0.6 || rs.t0 > 3) {
+        if (d >= 0.6) { const a = Math.atan2(p.y - b.y, p.x - b.x); p.x = b.x + Math.cos(a) * 0.5; p.y = b.y + Math.sin(a) * 0.5; }
+        p.state = 'ok';
+        this.gainBall(p);
+        const inward = Math.atan2(11 - b.y, 22 - b.x);
+        p.face = inward; p.aimFace = p === this.ctrl ? inward : null;
+        b.x = rs.x; b.y = rs.y;
+      } else if (p === this.ctrl && !this.auto) {
+        p.mx = (b.x - p.x) / d; p.my = (b.y - p.y) / d; p.spr = d > 3;
+      }
+    } else {
+      b.x = rs.x; b.y = rs.y;
+      if (p.hands) { b.x = p.x + Math.cos(p.face) * .3; b.y = p.y + Math.sin(p.face) * .3; }
+      if (p === this.ctrl && !this.auto && rs.t0 > 7) this.restartKick(p);
+    }
+  }
+  kickoff(ti) {
+    const b = this.ball;
+    this.applySubs();
+    for (const t of this.teams) {
+      const F = FORMATIONS[t.formation].slots;
+      for (const p of t.players) {
+        let f, y;
+        if (p.isGK) { f = 1.0; y = 11; } else { const s = F[p.slot]; f = Math.min(19.5, s[0] * 44 + 2); y = 11 + (s[2] - 0.5) * 22 * 0.85; }
+        p.x = this.wx(t, f); p.y = y; p.vx = p.vy = 0; p.face = t.dir > 0 ? 0 : Math.PI;
+        p.state = 'ok'; p.dive = null; p.runT = 0; p.hands = false; p.aimFace = null; p.mx = p.my = 0; p.react = 0; p.diving = false;
+        p.tx = p.x; p.ty = p.y;
+      }
+    }
+    const t = this.teams[ti];
+    const FS = FORMATIONS[t.formation].slots;
+    const fw = t.players.filter((p) => !p.isGK).sort((a, c) => FS[c.slot][1] - FS[a.slot][1]);
+    const tk = fw[0], mate = fw[1];
+    tk.x = this.wx(t, 21.55); tk.y = 11;
+    mate.x = this.wx(t, 19.3); mate.y = 13.6;
+    for (const p of this.other(t).players) {
+      const d = U.dist(p.x, p.y, 22, 11);
+      if (d < 3.4) { const k = 3.4 / Math.max(d, 0.01); p.x = 22 + (p.x - 22) * k; p.y = 11 + (p.y - 11) * k; }
+      if (this.fx(p.t, p.x) > 21.5) p.x = this.wx(p.t, 21.5);
+    }
+    b.owner = null; b.x = 22; b.y = 11; b.z = 0; b.vx = b.vy = b.vz = 0;
+    b.shot = b.target = b.passer = null; b.last = null;
+    this.chg = null; this.queued = null;
+    this.phase = 'restart';
+    this.rs = { type: 'kickoff', t, x: 22, y: 11, taker: tk, t0: 0, ready: false };
+    if (!this.auto) { if (t.i === 0) this.setCtrl(tk); else this.setCtrl(this.nearestMine(null)); }
+    this.gainBall(tk);
+    tk.face = t.dir > 0 ? Math.PI * 0.85 : -Math.PI * 0.15;
+    if (tk === this.ctrl) tk.aimFace = tk.face;
+    tk.decT = 0.9 + Math.random() * 0.4;
+    this.ev.push({ type: 'kickoff', team: ti });
+  }
+  applySubs() {
+    for (const t of this.teams) {
+      if (!t.subs.length) continue;
+      for (const s of t.subs) {
+        const k = t.players.findIndex((p) => p.idx === s.out);
+        const bi = t.bench.indexOf(s.in);
+        if (k < 0 || bi < 0) continue;
+        const old = t.players[k];
+        t.stam[old.idx] = old.stam;
+        const np = this.mkPlayer(t, s.in);
+        np.x = old.x; np.y = old.y; np.face = old.face;
+        t.players[k] = np;
+        t.bench.splice(bi, 1, old.idx);
+        if (this.ctrl === old) this.ctrl = np;
+        if (this.ball.owner === old) this.ball.owner = np;
+        if (this.ball.last === old) this.ball.last = np;
+        this.ev.push({ type: 'sub', team: t.i, out: old.name, in: np.name });
+      }
+      t.subs = [];
+      this.assignSlots(t);
+    }
+    this.ps = this.all();
+  }
+  setTactic(ti, formation, style) {
+    const t = this.teams[ti];
+    if (formation) t.formation = formation;
+    if (style) t.style = style;
+    this.assignSlots(t);
+  }
+
+  // ───── 골·하프 ─────
+  scoreGoal(att, def) {
+    const b = this.ball;
+    const own = !!(b.last && b.last.t === def);
+    const scorer = b.last;
+    const assist = !own && scorer && scorer.assist ? scorer.assist : null;
+    const before = this.score.slice();
+    this.score[att.i]++;
+    if (!own && b.wasShot) this.stats.onT[att.i]++;
+    b.wasShot = false;
+    const side = b.x < 22 ? 0 : 44;
+    b.x = side === 0 ? -0.6 : 44.6; b.vx = b.vy = b.vz = 0; b.z = 0; b.owner = null; b.shot = null;
+    const el = Math.max(0, Math.min(this.halfLen, this.halfLen - this.clock));
+    const g = {
+      team: att.i, own, scorer: scorer ? scorer.name : '-', scorerIdx: scorer ? scorer.idx : -1, scorerTeam: scorer ? scorer.t.i : att.i,
+      assist: assist ? assist.name : null, half: this.half, el, label: (this.half === 1 ? '전반 ' : '후반 ') + U.fmtTime(el),
+      score: this.score.slice(), before,
+    };
+    const me = att.i, op = 1 - me, s = this.score;
+    const nth = this.goals.filter((x) => x.team === me).length + 1;
+    const hat = !own && this.goals.filter((x) => !x.own && x.team === me && x.scorerIdx === g.scorerIdx).length === 2;
+    let kind = 'normal';
+    if (s[me] === s[op]) kind = 'equal';
+    if (hat) kind = 'hat';
+    if (s[me] === s[op] + 1 && this.trailed[me]) kind = 'comeback';
+    if (this.half === 2 && this.clock <= 10 && s[me] >= s[op]) kind = 'theater';
+    g.kind = kind; g.nth = nth; g.hat = hat;
+    this.goals.push(g);
+    if (s[0] < s[1]) this.trailed[0] = true;
+    if (s[1] < s[0]) this.trailed[1] = true;
+    this.phase = 'goal';
+    this.concede = def.i;
+    this.chg = null; this.queued = null;
+    this.ev.push({ type: 'goal', g });
+    this.sfx('goal');
+  }
+  afterGoal() {
+    if (this.phase !== 'goal') return;
+    if (this.clock <= 0) { this.phase = 'play'; this.endHalf(); return; }
+    this.kickoff(this.concede);
+  }
+  endHalf() {
+    this.sfx('whistleEnd');
+    this.chg = null; this.queued = null;
+    if (this.half === 1) { this.phase = 'halftime'; this.ev.push({ type: 'half' }); }
+    else { this.phase = 'end'; this.ev.push({ type: 'end' }); }
+  }
+  secondHalf() {
+    this.half = 2; this.clock = this.halfLen;
+    for (const t of this.teams) t.dir = -t.dir;
+    this.kickoff(1 - this.first);
+  }
+  // 경기 후 출전 시간 기록 (토너먼트 피로)
+  minutes(ti) { return this.teams[ti].mins; }
+}
