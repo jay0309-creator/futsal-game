@@ -681,7 +681,8 @@ const App = {
     const pt = m.stats.poss[0] + m.stats.poss[1] || 1;
     const p0 = Math.round(m.stats.poss[0] / pt * 100);
     const row = (k, a, b) => `<b>${a}</b><span class="k">${k}</span><b>${b}</b>`;
-    const stats = { shots: m.stats.shots.slice(), onT: m.stats.onT.slice(), passes: m.stats.passes.slice(), tk: m.stats.tackles.slice() };
+    const stats = { shots: m.stats.shots.slice(), onT: m.stats.onT.slice(), passes: m.stats.passes.slice(), ok: m.stats.passOk.slice(), tk: m.stats.tackles.slice() };
+    const pct = (i) => (stats.passes[i] ? Math.round(stats.ok[i] / stats.passes[i] * 100) + '%' : '-');
     const mc = this.mc;
     this.set(`<div class="scr" style="align-items:center">
       <div class="lbl" style="margin-top:4px">${c.mode === 'manager' ? '감독 모드' : '직접 플레이'} · ${c.tour ? '토너먼트' : '친선전'} · 난이도 ${c.level}</div>
@@ -693,7 +694,7 @@ const App = {
       </div>
       <div style="display:flex;gap:18px;width:100%;flex:1;min-height:0">
         <div class="card" style="flex:1;padding:8px 12px;font-size:12px;display:flex;flex-direction:column;gap:2px;overflow:auto">${sc(0)}</div>
-        <div class="card stbl" style="width:280px;padding:8px 12px">${row('슈팅', stats.shots[0], stats.shots[1])}${row('유효 슈팅', stats.onT[0], stats.onT[1])}${row('점유율', p0 + '%', (100 - p0) + '%')}${row('패스', stats.passes[0], stats.passes[1])}${row('태클 성공', stats.tk[0], stats.tk[1])}</div>
+        <div class="card stbl" style="width:280px;padding:8px 12px">${row('슈팅', stats.shots[0], stats.shots[1])}${row('유효 슈팅', stats.onT[0], stats.onT[1])}${row('점유율', p0 + '%', (100 - p0) + '%')}${row('패스', stats.passes[0], stats.passes[1])}${row('패스 성공', pct(0), pct(1))}${row('태클 성공', stats.tk[0], stats.tk[1])}</div>
         <div class="card" style="flex:1;padding:8px 12px;font-size:12px;display:flex;flex-direction:column;gap:2px;overflow:auto;text-align:right">${sc(1)}</div>
       </div>
       <div style="display:flex;gap:8px">${c.tour ? '<button class="btn pri" data-a="brk">대진표로</button>' : '<button class="btn" data-a="home">메인으로</button><button class="btn pri" data-a="again">다시 하기</button>'}</div>

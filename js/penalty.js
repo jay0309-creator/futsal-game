@@ -279,7 +279,7 @@ class Shootout {
       this.aim.u = U.clamp(this.aim.u + inp.mx * sp * dt, -1.25, 1.25);
       this.aim.v = U.clamp(this.aim.v - inp.my * sp * dt, 0, 1.3);
       if (sd) { this.charging = true; this.pw = 0; }
-      if (this.charging) this.pw = Math.min(1, this.pw + dt / 1.1);
+      if (this.charging) this.pw = Math.min(1, this.pw + dt / (1.1 / 1.2));
       if (su && this.charging) { this.charging = false; this.release(); }
       return;
     }

@@ -152,7 +152,7 @@ class Renderer {
     if (bo && bo !== user) this.label(g, bo, false);
     // 차지 게이지
     if (user && m.chg) {
-      const k = m.chg.k, pw = U.clamp(m.chg.t / 1.0, 0, 1);
+      const k = m.chg.k, pw = U.clamp(m.chg.t / SHOT_FULL, 0, 1);
       const cx = this.X(user.x), cy = this.Y(user.y), r = 0.85 * s + 9;
       g.lineWidth = 4; g.strokeStyle = 'rgba(15,26,23,.7)';
       g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.stroke();

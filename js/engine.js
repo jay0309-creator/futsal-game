@@ -2,6 +2,7 @@
 'use strict';
 const PITCH = { L: 44, W: 22, CY: 11, GY0: 9.5, GY1: 12.5, GH: 2 };
 const FR = 5.8; // 땅볼 감속 (m/s²)
+const SHOT_FULL = 1 / 1.2; // 슛 게이지가 꽉 차는 시간(초)
 
 const FORMATIONS = {
   '2-1-2': { label: '균형', slots: [[.18, .46, .26], [.18, .46, .74], [.34, .62, .5], [.5, .82, .28], [.5, .82, .72]] },
@@ -51,7 +52,7 @@ class Match {
     this.chg = null; this.queued = null;
     this.time = 0; this.half = 1; this.clock = this.halfLen;
     this.score = [0, 0]; this.goals = []; this.trailed = [false, false];
-    this.stats = { shots: [0, 0], onT: [0, 0], poss: [0, 0], passes: [0, 0], tackles: [0, 0] };
+    this.stats = { shots: [0, 0], onT: [0, 0], poss: [0, 0], passes: [0, 0], passOk: [0, 0], tackles: [0, 0] };
     this.teams = cfg.teams.map((tc, i) => this.mkTeam(tc, i));
     this.ps = this.all();
     this.ball = { x: 22, y: 11, z: 0, vx: 0, vy: 0, vz: 0, owner: null, last: null, passer: null, target: null, shot: null, gap: .4, ph: 0, roll: 0, tested: new Set(), kt: 0 };
@@ -258,7 +259,7 @@ class Match {
     } else if (gkBall && c.hands) {
       c.mx = 0; c.my = 0; c.spr = false;
       if (m > 0.3) c.aimFace = Math.atan2(inp.my, inp.mx);
-    } else if (incoming && m < 0.2) {
+    } else if (incoming) {
       const [tx, ty] = this.receiveTarget(c);
       const d = U.dist(c.x, c.y, tx, ty);
       c.mx = d > 0.2 ? (tx - c.x) / d * Math.min(1, d) : 0; c.my = d > 0.2 ? (ty - c.y) / d * Math.min(1, d) : 0;
@@ -281,7 +282,7 @@ class Match {
     if (this.chg && b.owner && b.owner.t !== c.t) this.chg = null;
     if (this.chg && shootUp && this.chg.k === 'shoot') {
       const k = 'shoot';
-      const pw = U.clamp(this.chg.t / 1.0, 0.15, 1);
+      const pw = U.clamp(this.chg.t / SHOT_FULL, 0.15, 1);
       this.chg = null;
       if (b.owner === c && c.ctl <= 0 && !(taker && !this.rs.ready)) this.userKick(c, k, pw);
       else this.queued = { k, pw, t: 0.8 };
@@ -310,7 +311,7 @@ class Match {
       const tgt = this.pickPassTarget(c, aim, mode);
       if (tgt) {
         const o = this.other(c.t), d = U.dist(c.x, c.y, tgt.x, tgt.y);
-        const lob = mode === 'long' ? (this.laneOpen(c, tgt, o) < 0.5 || d > 18) : mode === 'short' ? false : this.laneOpen(c, tgt, o) < 0.3 && d > 9;
+        const lob = mode === 'long' ? (this.laneOpen(c, tgt, o) < 0.5 || d > 18) : mode === 'short' ? false : this.laneOpen(c, tgt, o) < 0.45 && d > 8;
         this.passTo(c, tgt, lob, 1);
         if (!tgt.isGK) this.setCtrl(tgt); else this.setCtrl(this.nearestMine(c));
       } else { this.passDir(c, aim, mode === 'long' ? 24 : 10, mode === 'long'); this.setCtrl(this.nearestMine(c)); }
@@ -377,7 +378,7 @@ class Match {
   passTo(p, m, lob, lvMul) {
     const b = this.ball;
     const d0 = U.dist(b.x, b.y, m.x, m.y);
-    const tt = lob ? 1.0 + d0 / 30 : d0 / 13;
+    const tt = lob ? 1.0 + d0 / 30 : d0 / 16;
     let tx = m.x + m.vx * tt * 0.85, ty = m.y + m.vy * tt * 0.85;
     // 측면 크로스 보정
     if (lob && p.tr.has('크로스 장인')) { tx = U.lerp(tx, m.x, .3); ty = U.lerp(ty, m.y, .3); }
@@ -397,8 +398,8 @@ class Match {
     ang += U.randn() * err * Math.PI / 180;
     let v, vz = 0;
     if (lob) { vz = 4.2 + d * 0.09; const fl = 2 * vz / 9.8; v = Math.min(22, d / (fl * 1.12)); }
-    else v = Math.min(24, Math.sqrt(3.2 * 3.2 + 2 * FR * d));
-    if (p.isGK && p.hands && !lob) v = Math.min(v, 17);
+    else v = Math.min(28, 1.2 * Math.sqrt(5 * 5 + 2 * FR * d));
+    if (p.isGK && p.hands && !lob) v = Math.min(v, 20);
     v *= 1 + U.randn() * 0.035 * Math.min(2, err / 3);
     this.kick(p, Math.cos(ang) * v, Math.sin(ang) * v, vz, 'pass', target);
   }
@@ -1116,7 +1117,7 @@ class Match {
       const gkHands = p.isGK && inBoxF(this.fx(p.t, b.x), b.y);
       if (b.shot && p.isGK) continue;
       const opp = b.last && b.last.t !== p.t;
-      const r = gkHands ? 0.85 : (p.tr.has('커버 장인') && opp ? 0.74 : 0.62);
+      const r = gkHands ? 0.85 : b.target === p ? 0.8 : (p.tr.has('커버 장인') && opp ? 0.74 : 0.62);
       const zmax = gkHands ? 2.3 : (p.tr.has('제공권') ? 1.7 : 0.95);
       if (b.z > zmax) continue;
       const d = U.dist(p.x, p.y, b.x, b.y);
@@ -1124,7 +1125,7 @@ class Match {
       let ok;
       if (b.target === p) ok = sp < 26;
       else if (!opp) ok = sp < 20;
-      else ok = sp < 9 + this.stat(p, 'def') / 7.5 + (gkHands ? 10 : 0);
+      else ok = sp < 7 + this.stat(p, 'def') / 8 + (gkHands ? 12 : 0);
       if (!ok) {
         if (opp && !b.tested.has(p)) { b.tested.add(p); if (Math.random() < 0.4) { this.deflect(p, 0.5); return; } }
         continue;
@@ -1136,6 +1137,7 @@ class Match {
   gainBall(p) {
     const b = this.ball;
     const wasTeam = b.owner ? b.owner.t : (b.last ? b.last.t : null);
+    if (b.passer && b.passer !== p && b.passer.t === p.t && !b.owner) this.stats.passOk[p.t.i]++;
     if (b.last !== p) p.assist = (b.last && b.last.t === p.t && b.passer === b.last) ? b.last : null;
     b.owner = p; b.z = 0; b.vz = 0; b.shot = null; b.wasShot = false; b.tested.clear();
     b.last = p; b.target = null; b.passer = null;
