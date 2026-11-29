@@ -663,14 +663,22 @@ const App = {
     const outs = t.subs.map((s) => s.out), ins = t.subs.map((s) => s.in);
     const fitOrd = [t.players.find((p) => p.isGK)].concat(t.players.filter((p) => !p.isGK).sort((a, b) => a.slot - b.slot)).filter(Boolean).map((p) => p.idx);
     const fit = teamFit(t.code, fitOrd, t.formation, t.style, true);
-    const on = t.players.slice().sort((a, b) => POS_RANK[a.info.pos] - POS_RANK[b.info.pos]).map((p) => {
-      const v = Math.round(p.stam), s = this.psel === p.idx, r = outs.includes(p.idx);
-      return `<div class="srow" data-a="p.on" data-i="${p.idx}" style="height:27px;${s ? 'background:rgba(200,240,74,.15);outline:1.5px solid var(--acc)' : ''}${r ? ';opacity:.5' : ''}">${posChip(p.info.pos)}<b>${U.esc(p.name)}${r ? ' ↓' : ''}</b><span class="bar"><i style="width:${v}%;background:${stamColor(v)}"></i></span><span class="pc">${v}%</span></div>`;
+    // 미니 경기장: 교체·자리 예약까지 반영한 '다음 배치' (골키퍼 왼쪽, 공격 방향 →). 칩 아래 줄 = 체력
+    const FS = FORMATIONS[t.formation].slots;
+    const P = this.planOf(t);
+    const on = P.map((p) => {
+      const v = Math.round(p.stam), sel = this.psel === p.idx;
+      let x = 44, y = 50, role = 'GK';
+      if (!p.isGK) { const f = FS[p.slot] || [.3, .6, .5], xf = (f[0] + f[1]) / 2; x = U.clamp(112 + (xf - 0.28) / 0.4 * 180, 112, 288); y = 10 + f[2] * 80; role = slotRole(t.formation, p.slot); }
+      const moved = p.kind === 'on' && t.pend && t.pend[p.idx] != null;
+      const cls = ['pchip', 'p2', p.isGK ? 'gkc' : '', sel ? 'on' : '', !p.isGK && p.info.pos !== role ? 'mis' : '', p.kind === 'in' ? 'inc' : ''].join(' ');
+      return `<button class="${cls}" data-a="p.on" data-i="${p.idx}" style="left:${x.toFixed(0)}px;top:${y.toFixed(0)}%"><i>${role}</i>${U.esc(p.info.name)}${p.kind === 'in' ? '↑' : moved ? '↔' : ''}<s style="width:${v}%;background:${stamColor(v)}"></s></button>`;
     }).join('');
+    const pHint = this.psel != null ? '<b style="color:var(--acc)">다른 선수 탭 = 자리 바꿈 · 교체 명단 탭 = 교체</b>' : '선수 탭 → 선수 = 자리 바꿈 / 교체 명단 = 교체';
     const bench = t.bench.map((i) => {
       const p = playerInfo(t.code, i), v = stOf(i), r = ins.includes(i);
       const ok = this.psel != null && !r && playerInfo(t.code, this.psel).isGK === p.isGK;
-      return `<div class="srow" data-a="p.bench" data-i="${i}" style="height:27px;${ok ? 'outline:1.5px dashed #7FD3FF' : ''}${r ? ';opacity:.5' : ''}">${posChip(p.pos)}<b>${U.esc(p.name)}${r ? ' ↑' : ''}</b><span class="bar"><i style="width:${v}%;background:${stamColor(v)}"></i></span><span class="pc">${v}%</span></div>`;
+      return `<div class="srow" data-a="p.bench" data-i="${i}" style="height:21px;${ok ? 'outline:1.5px dashed #7FD3FF' : ''}${r ? ';opacity:.5' : ''}">${posChip(p.pos)}<b>${U.esc(p.name)}${r ? ' ↑' : ''}</b><span class="bar"><i style="width:${v}%;background:${stamColor(v)}"></i></span><span class="pc">${v}%</span></div>`;
     }).join('');
     const resv = t.subs.map((s, k) => `<span style="display:inline-flex;align-items:center;gap:4px;margin-right:6px">${U.esc(playerInfo(t.code, s.out).name)} → ${U.esc(playerInfo(t.code, s.in).name)} <button class="chip" data-a="p.cancel" data-v="${k}">취소</button></span>`).join('');
     const d = document.createElement('div'); d.className = 'dim';
@@ -687,28 +695,50 @@ const App = {
           <div style="display:flex;align-items:center;gap:10px;padding:5px 10px;border-radius:9px;background:var(--card)"><span class="lbl">경기 중 5명 적합도</span><b class="disp" style="font-size:20px;color:var(--acc)">${fit}%</b><span style="font-size:10.5px;color:var(--mut);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${STYLES[t.style].desc}</span></div>
         </div>
         <div style="width:330px;display:flex;flex-direction:column;gap:4px">
-          <div class="lbl">경기 중 5명 · 탭해서 뺄 선수 선택</div>${on}
-          <div class="lbl" style="margin-top:4px">교체 ${t.bench.length}명 · 횟수 무제한</div>${bench}
-          <div style="font-size:11px;color:var(--mut2);margin-top:auto;line-height:1.5">${t.subs.length ? `<b style="color:var(--acc)">교체 예약 ${t.subs.length}건</b> · ${kind === 'half' ? '후반 시작 때' : '공이 밖으로 나가거나 골이 나면'} 적용<br>${resv}` : '골키퍼는 골키퍼끼리만 교체돼요'}</div>
+          <div style="display:flex;align-items:baseline;gap:6px"><span class="lbl" style="flex:none">다음 배치 · 공격 →</span><span style="font-size:10px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${pHint}</span></div>
+          <div class="mpitch big">${on}</div>
+          <div class="lbl" style="margin-top:2px">교체 ${t.bench.length}명 · 횟수 무제한 · 골키퍼는 골키퍼끼리</div>${bench}
+          ${t.subs.length ? `<div style="font-size:11px;color:var(--mut2);margin-top:auto;line-height:1.45"><b style="color:var(--acc)">교체 예약 ${t.subs.length}건</b> · ${kind === 'half' ? '후반 시작 때' : '공이 나가거나 골이 나면'} 적용 · 파란 점선 = 들어올 선수<br>${resv}</div>` : ''}
         </div>
       </div></div>`;
     const old = $('.dim', this.ov); if (old) old.remove();
     this.ov.appendChild(d);
     Object.assign(this.A, {
-      'p.form': (x) => { m.setTactic(0, x.v, null); this.drawPanel(); },
+      'p.form': (x) => { m.setTactic(0, x.v, null); this.psel = null; this.drawPanel(); },
       'p.sty': (x) => { m.setTactic(0, null, x.v); this.drawPanel(); },
       'p.plan': (x) => { m.setPlan(0, x.k, x.v); this.drawPanel(); },
-      'p.on': (x) => { const i = +x.i; this.psel = this.psel === i ? null : i; this.drawPanel(); },
+      'p.on': (x) => {
+        const i = +x.i, a = this.psel, P = this.planOf(t);
+        const A = P.find((p) => p.idx === a), B = P.find((p) => p.idx === i);
+        if (a === i) this.psel = null;
+        else if (A && B && !A.isGK && !B.isGK) {
+          // 둘 다 지금 뛰는 선수고 예약이 없으면 바로, 들어올 선수가 끼면 교체 때 함께 적용
+          const live = A.kind === 'on' && B.kind === 'on' && !(t.pend && (t.pend[a] != null || t.pend[i] != null));
+          if (live) m.swapSlots(0, a, i);
+          else { const sa = A.slot, sb = B.slot; this.setPlanned(t, A, sb); this.setPlanned(t, B, sa); }
+          this.psel = null; this.toast(`${A.info.name} ↔ ${B.info.name} 자리 바꿈${live ? '' : ' (교체 때 적용)'}`, 1300);
+        } else this.psel = i;
+        this.drawPanel();
+      },
       'p.bench': (x) => {
         const i = +x.i;
-        if (this.psel == null) { this.toast('먼저 뺄 선수를 고르세요'); return; }
-        if (playerInfo(t.code, i).isGK !== playerInfo(t.code, this.psel).isGK) { this.toast('골키퍼는 골키퍼끼리만 교체돼요'); return; }
+        if (this.psel == null) { this.toast('먼저 경기장에서 뺄 선수를 고르세요'); return; }
+        const A = this.planOf(t).find((p) => p.idx === this.psel);
+        if (!A) return;
+        if (playerInfo(t.code, i).isGK !== A.isGK) { this.toast('골키퍼는 골키퍼끼리만 교체돼요'); return; }
         if (t.subs.some((s) => s.in === i)) return;
-        t.subs = t.subs.filter((s) => s.out !== this.psel);
-        t.subs.push({ out: this.psel, in: i });
+        if (A.kind === 'in') t.subs.find((s) => s.in === A.idx).in = i; // 들어올 선수만 바꿈 (자리는 그대로)
+        else { if (t.pend) delete t.pend[A.idx]; t.subs.push({ out: A.idx, in: i, slot: A.isGK ? null : A.slot }); }
         this.psel = null; this.drawPanel();
       },
-      'p.cancel': (x) => { t.subs.splice(+x.v, 1); this.drawPanel(); },
+      'p.cancel': (x) => {
+        t.subs.splice(+x.v, 1);
+        // 남은 예약 자리가 겹칠 수 있어 자리 예약은 처음으로
+        const hadPend = t.pend && Object.keys(t.pend).length;
+        t.pend = {}; for (const s of t.subs) s.slot = null;
+        if (hadPend) this.toast('교체 취소 · 예약했던 자리 이동도 초기화', 1400);
+        this.psel = null; this.drawPanel();
+      },
       'p.resume': () => {
         this.ov.innerHTML = ''; m.paused = false;
         if (kind === 'half') m.secondHalf();
@@ -716,6 +746,23 @@ const App = {
       },
       'p.quit': () => this.confirm(this.mc.tour ? '경기를 그만두고 메인으로 갈까요?<br><span style="font-size:12px;color:var(--mut2)">토너먼트는 이 경기 전 상태로 저장돼 있어요.</span>' : '경기를 그만두고 메인으로 갈까요?', () => this.main()),
     });
+  },
+  // 교체·자리 예약을 반영한 다음 배치: [{idx, info, isGK, stam, slot, kind: 'on' | 'in'}]
+  planOf(t) {
+    const outs = t.subs.map((s) => s.out), arr = [];
+    for (const p of t.players) if (!outs.includes(p.idx)) arr.push({ idx: p.idx, info: p.info, isGK: p.isGK, stam: p.stam, slot: t.pend && t.pend[p.idx] != null ? t.pend[p.idx] : p.slot, kind: 'on' });
+    for (const s of t.subs) {
+      const info = playerInfo(t.code, s.in), old = t.players.find((p) => p.idx === s.out);
+      const st = t.stam[s.in] != null ? t.stam[s.in] : (t.cond[s.in] != null ? t.cond[s.in] : 100);
+      arr.push({ idx: s.in, info, isGK: info.isGK, stam: st, slot: s.slot != null ? s.slot : (old ? old.slot : 0), kind: 'in' });
+    }
+    return arr;
+  },
+  setPlanned(t, X, slot) {
+    if (X.kind === 'in') { t.subs.find((s) => s.in === X.idx).slot = slot; return; }
+    t.pend = t.pend || {};
+    const p = t.players.find((q) => q.idx === X.idx);
+    if (p && p.slot === slot) delete t.pend[X.idx]; else t.pend[X.idx] = slot;
   },
   togglePause() {
     if (this.scene !== 'match' || !this.match) return;

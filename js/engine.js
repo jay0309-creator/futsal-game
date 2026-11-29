@@ -715,6 +715,12 @@ class Match {
       }
     }
   }
+  // 경기 중 자리 바꾸기 (일시정지 화면)
+  swapSlots(ti, a, b) {
+    const t = this.teams[ti], pa = t.players.find((p) => p.idx === a), pb = t.players.find((p) => p.idx === b);
+    if (!pa || !pb || pa.isGK || pb.isGK) return;
+    const s0 = pa.slot; pa.slot = pb.slot; pb.slot = s0; pa.aiT = pb.aiT = 0;
+  }
   setPlan(ti, k, v) {
     const t = this.teams[ti];
     if (k === 'passLen' && PASS_LEN[v]) t.passLen = v;
@@ -1519,7 +1525,7 @@ class Match {
         const old = t.players[k];
         t.stam[old.idx] = old.stam;
         const np = this.mkPlayer(t, s.in);
-        np.x = old.x; np.y = old.y; np.face = old.face; np.slot = old.slot;
+        np.x = old.x; np.y = old.y; np.face = old.face; np.slot = s.slot != null ? s.slot : old.slot;
         t.players[k] = np;
         t.bench.splice(bi, 1, old.idx);
         if (this.ctrl === old) this.ctrl = np;
@@ -1528,6 +1534,14 @@ class Match {
         this.ev.push({ type: 'sub', team: t.i, out: old.name, in: np.name });
       }
       t.subs = [];
+      // 교체하면서 자리도 바꾼 경우: 남아 있던 선수들의 예약된 자리 이동
+      if (t.pend) {
+        for (const k of Object.keys(t.pend)) { const p = t.players.find((q) => q.idx === +k); if (p && !p.isGK) p.slot = t.pend[k]; }
+        t.pend = {};
+      }
+      const fs = t.players.filter((p) => !p.isGK).map((p) => p.slot);
+      if (new Set(fs).size !== fs.length) this.assignSlots(t);
+      for (const p of t.players) p.aiT = 0;
     }
     this.ps = this.all();
   }
@@ -1535,7 +1549,7 @@ class Match {
     const t = this.teams[ti];
     if (formation) t.formation = formation;
     if (style) t.style = style;
-    this.assignSlots(t);
+    if (formation) { this.assignSlots(t); t.pend = {}; for (const s of t.subs) s.slot = null; }
   }
 
   // ───── 골·하프 ─────
