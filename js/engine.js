@@ -21,11 +21,11 @@ const STYLES = {
 };
 const ORDERS = { attack: '전원 공격', keep: '볼 돌리기', press: '전방 압박', drop: '라인 내리기' };
 const LEVELS = [null,
-  { react: .55, passErr: 1.6, tackleRate: .6, speedMul: .93, shoot: .12, gk: -.12 },
-  { react: .42, passErr: 1.3, tackleRate: 1.0, speedMul: .96, shoot: .06, gk: -.06 },
+  { react: .55, passErr: 1.6, tackleRate: .6, speedMul: .93, shoot: .12, gk: -.18 },
+  { react: .42, passErr: 1.3, tackleRate: 1.0, speedMul: .96, shoot: .06, gk: -.09 },
   { react: .32, passErr: 1.0, tackleRate: 1.5, speedMul: 1, shoot: 0, gk: 0 },
-  { react: .24, passErr: .85, tackleRate: 2.2, speedMul: 1.02, shoot: -.03, gk: .04 },
-  { react: .17, passErr: .7, tackleRate: 3.0, speedMul: 1.04, shoot: -.06, gk: .08 },
+  { react: .24, passErr: .85, tackleRate: 2.2, speedMul: 1.02, shoot: -.03, gk: .06 },
+  { react: .17, passErr: .7, tackleRate: 3.0, speedMul: 1.04, shoot: -.06, gk: .12 },
 ];
 
 // 풋살 박스: 골대 기둥 중심 반지름 6m 사분원 + 직선. f = 자기 골라인에서 거리
@@ -461,6 +461,28 @@ class Match {
     v *= 1 + U.randn() * 0.035 * Math.min(2, err / 3);
     this.kick(p, Math.cos(ang) * v, Math.sin(ang) * v, vz, 'pass', target);
   }
+  // 1:1: 슛하는 선수 앞에 골키퍼만 남은 상황 (12m 안, 슛 길목·주변 1.5m에 수비 없음)
+  oneOnOne(p) {
+    const o = this.other(p.t), gx = p.t.dir > 0 ? 44 : 0, b = this.ball;
+    if (U.dist(b.x, b.y, gx, 11) > 12) return false;
+    for (const q of o.players) {
+      if (q.isGK) continue;
+      if (U.dist(q.x, q.y, b.x, b.y) < 1.5) return false;
+      const sd = segDist(q.x, q.y, b.x, b.y, gx, 11);
+      if (sd.d < 1.8 && sd.t > 0.05) return false;
+    }
+    return true;
+  }
+  // 1:1 특성 보너스 = 골키퍼 선방 확률 감소량
+  oneBonus(p) {
+    let ob = 0;
+    if (p.tr.has('피니셔')) ob += 0.12;
+    if (p.tr.has('해결사')) ob += 0.06;
+    if (p.tr.has('침투 장인')) ob += 0.06;
+    if (p.tr.has('드리블 마술사')) ob += 0.05;
+    if (p.tr.has('스피드스타') && p.sprinting) ob += 0.05;
+    return Math.min(0.15, ob);
+  }
   // 슛 세기 자동: 멀수록 세게, 슛 능력치가 높을수록 세게 (넘어갈 만큼 세게는 안 참)
   autoPower(p) {
     const gx = p.t.dir > 0 ? 44 : 0, d = U.dist(this.ball.x, this.ball.y, gx, 11);
@@ -483,14 +505,50 @@ class Match {
     if (this.pressure(p) < 1.3) e *= 1.2;
     e *= lvMul;
     ang += U.randn() * e * Math.PI / 180;
-    let v = (12 + pw * 16) * SHOT_MUL;
-    if (!inBox && p.tr.has('중거리포')) v *= 1.15;
+    let v = (12 + pw * 16) * SHOT_MUL * U.clamp(0.78 + (this.stat(p, 'sho') - 45) / 50 * 0.34, 0.75, 1.15); // 슛 45 → 0.78배, 95 → 1.12배
+    if (p.tr.has('중거리포')) v *= 1.2;
     v *= 1 + U.randn() * 0.03;
+    // 1:1 상황 (골키퍼만 남음)
+    const one = this.oneOnOne(p), ob = one ? this.oneBonus(p) : 0;
+    const g0 = this.gk(o);
+    if (one && g0 && this.fx(o, g0.x) > 2 && d > 5 && d < 12 && (ob > 0 || this.stat(p, 'sho') >= 85) && Math.random() < 0.45) {
+      // 칩슛: 앞으로 나온 골키퍼 머리 위로 넘겨 골문 안으로
+      const dg = Math.max(1, U.dist(b.x, b.y, g0.x, g0.y)), dl = d;
+      // 실제 공 물리(중력·공기저항)로 날려보며 골키퍼 위 2.6m, 골라인 1.2m 를 지나는 세기 찾기
+      const fly = (vh, vz0) => {
+        let x = 0, z = 0.02, h = vh, vzz = vz0, zg = null;
+        for (let i = 0; i < 240; i++) {
+          vzz -= 9.8 / 60; z += vzz / 60; h *= Math.pow(0.86, 1 / 60); x += h / 60;
+          if (zg == null && x >= dg) zg = z;
+          if (x >= dl) return [zg, z];
+          if (z < 0) return [zg, -1];
+        }
+        return [zg, -1];
+      };
+      let bestV = null, be = 1e9;
+      for (let vh = 6; vh <= 22; vh += 0.5) for (let vzc = 3; vzc <= 10; vzc += 0.25) {
+        const [zg, zl] = fly(vh, vzc);
+        if (zg == null || zl < 0) continue;
+        const err = Math.abs(zg - 2.7) + Math.abs(zl - 1.2) * 1.5;
+        if (err < be) { be = err; bestV = [vh, vzc]; }
+      }
+      if (!bestV) bestV = [12, 6];
+      const [vh, vzc] = bestV;
+      const ca = ang + U.randn() * e * 0.6 * Math.PI / 180;
+      const vhn = vh * (1 + U.randn() * 0.05);
+      this.kick(p, Math.cos(ca) * vhn, Math.sin(ca) * vhn, vzc * (1 + U.randn() * (0.05 + (100 - this.stat(p, 'sho')) / 100 * 0.15)), 'shot', null);
+      b.shot.one = true; b.shot.ob = ob; b.shot.chip = true;
+      this.stats.shots[p.t.i]++;
+      this.ev.push({ type: 'chip', x: b.x, y: b.y });
+      return;
+    }
     // 골라인 도착 높이: 기본 낮게 깔리는 슛, 능력치 낮을수록 높이가 흔들려 뜨기도 함
     const h = U.clamp(0.3 + pw * 0.8 + U.randn() * (0.12 + (100 - this.stat(p, 'sho')) / 100 * 0.75) + (pw > 0.85 ? (pw - 0.85) * 12 : 0), 0.08, 4);
     const T = d / (v * 0.97);
     const vz = (h + 4.9 * T * T) / T;
     this.kick(p, Math.cos(ang) * v, Math.sin(ang) * v, vz, 'shot', null);
+    b.shot.one = one; b.shot.ob = ob;
+    if (one && ob > 0) this.ev.push({ type: 'oneshot', x: b.x, y: b.y, trait: true });
     this.stats.shots[p.t.i]++;
     const g = this.gk(o);
     if (g) {
@@ -1108,7 +1166,7 @@ class Match {
     }
     b.x += b.vx * dt; b.y += b.vy * dt;
     b.roll += Math.hypot(b.vx, b.vy) * dt;
-    if (b.shot && Math.hypot(b.vx, b.vy) < 8) b.shot = null;
+    if (b.shot && Math.hypot(b.vx, b.vy) < (b.shot.chip ? 3 : 8)) b.shot = null;
     if (b.target && b.kt > 3) b.target = null;
     if (this.phase !== 'play' && this.phase !== 'restart') return;
     this.gkCheck(px);
@@ -1136,7 +1194,7 @@ class Match {
       const counted = !!b.wasShot;
       let pr;
       if (!isShot && sp < 20) pr = 0.97;
-      else pr = 0.95 - gap / reach * 0.55 - Math.max(0, sp / (isShot ? SHOT_MUL : 1) - 15) / 28 - (b.z > 1.5 ? 0.1 : 0) + lv.gk + (g.s.gpos - 72) / 250;
+      else pr = 0.95 - gap / reach * 0.55 - Math.max(0, sp / (isShot ? SHOT_MUL : 1) - 15) / 28 - (b.z > 1.5 ? 0.1 : 0) + lv.gk + (g.s.gpos - 72) / 250 - (b.shot && b.shot.ob ? b.shot.ob : 0);
       if (Math.random() < pr) {
         if (counted) { this.stats.onT[1 - t.i]++; b.wasShot = false; if (b.shotBy) this.pst(b.shotBy).ot++; this.pst(g).sv++; }
         if (isShot) this.ev.push({ type: 'save', team: t.i });
