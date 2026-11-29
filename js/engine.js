@@ -269,28 +269,34 @@ class Match {
     }
     if (this.chg) this.chg.t += dt;
     const mine = b.owner === c;
+    // 원터치: 공이 오는 중에 미리 누르면 받는 순간 바로 패스·슛
     if (passDown) {
       if (mine && c.ctl <= 0 && !(taker && !this.rs.ready)) this.userKick(c, 'pass', 0);
-      else if (mine || incoming || taker) this.queued = { k: 'pass', pw: 0, t: 0.8 };
+      else if (incoming) { this.queued = { k: 'pass', pw: 0, t: 0.8, one: true }; this.chg = null; }
+      else if (mine || taker) this.queued = { k: 'pass', pw: 0, t: 0.8 };
       else if (!(this.phase === 'restart' && this.rs && this.rs.t === c.t)) this.switchCtrl();
     }
     if (shootDown) {
       if (gkBall) { if (c.ctl <= 0 && !(taker && !this.rs.ready)) this.userKick(c, 'long', 0); else this.queued = { k: 'long', pw: 0, t: 0.8 }; }
-      else if (mine || incoming || (!b.owner && U.dist(c.x, c.y, b.x, b.y) < 3)) this.chg = { k: 'shoot', t: 0 };
+      else if (incoming) { this.chg = { k: 'shoot', t: 0, one: true }; this.queued = null; }
+      else if (mine || (!b.owner && U.dist(c.x, c.y, b.x, b.y) < 3)) this.chg = { k: 'shoot', t: 0 };
       else if (b.owner && b.owner.t !== c.t) this.tackle(c);
     }
     if (this.chg && b.owner && b.owner.t !== c.t) this.chg = null;
     if (this.chg && shootUp && this.chg.k === 'shoot') {
       const k = 'shoot';
       const pw = U.clamp(this.chg.t / SHOT_FULL, 0.15, 1);
+      const one = !!this.chg.one;
       this.chg = null;
-      if (b.owner === c && c.ctl <= 0 && !(taker && !this.rs.ready)) this.userKick(c, k, pw);
-      else this.queued = { k, pw, t: 0.8 };
+      if (b.owner === c && (c.ctl <= 0 || one) && !(taker && !this.rs.ready)) this.userKick(c, k, pw);
+      else this.queued = { k, pw, t: 0.8, one: one || incoming };
     }
     if (this.queued) {
-      this.queued.t -= dt;
-      if (this.queued.t <= 0) this.queued = null;
-      else if (b.owner === c && c.ctl <= 0 && !(taker && !this.rs.ready)) { this.userKick(c, this.queued.k, this.queued.pw); this.queued = null; }
+      const q = this.queued;
+      // 원터치 예약은 공이 이 선수에게 오는 동안 계속 유지
+      if (!(q.one && incoming)) q.t -= dt;
+      if (q.t <= 0 || (q.one && !incoming && b.owner !== c)) this.queued = null;
+      else if (b.owner === c && (c.ctl <= 0 || q.one) && !(taker && !this.rs.ready)) { this.userKick(c, q.k, q.pw); this.queued = null; }
     }
     // 루즈볼: 공에서 훨씬 가까운 동료로 자동 전환
     if (!b.owner && !b.target && this.phase === 'play' && this.time - this.lastSwitch > 1.2) {
@@ -364,6 +370,7 @@ class Match {
   }
   passErr(p, ang, d, lob, target) {
     let e = 0.6 + (100 - this.stat(p, 'pas')) * 0.07;
+    if (p.oneT > 0 && !p.tr.has('원터치')) e *= 1.2;
     e *= 1 + d / 40;
     e *= this.wfMul(p, ang);
     if (p.stam < 50) e *= 1.1;
@@ -411,6 +418,7 @@ class Match {
     let ang = Math.atan2(ty - b.y, gx - b.x);
     let e = 1.2 + (100 - this.stat(p, 'sho')) * 0.1;
     e *= 1 + d / 24;
+    if (p.oneT > 0 && !p.tr.has('원터치')) e *= 1.2;
     e *= this.wfMul(p, ang);
     if (p.stam < 50) e *= 1.1;
     if (inBox && p.tr.has('피니셔')) e *= 0.75;
@@ -937,6 +945,7 @@ class Match {
     for (const p of this.ps) {
       if (p.kcd > 0) p.kcd -= dt;
       if (p.ctl > 0) p.ctl -= dt;
+      if (p.oneT > 0) p.oneT -= dt;
       if (p.slide > 0) p.slide -= dt;
       if (p.dive) { p.dive.t -= dt; if (p.dive.t <= 0) p.dive = null; }
       if (p.state !== 'ok') {
@@ -1148,6 +1157,10 @@ class Match {
     p.hands = p.isGK && inBoxF(this.fx(p.t, b.x), b.y);
     if (p.hands) p.decT = 0.8 + Math.random() * 0.7;
     p.holdT = 0;
+    if (!this.auto && p === this.ctrl && ((this.queued && this.queued.one) || (this.chg && this.chg.one))) {
+      p.ctl = 0; p.oneT = 0.35;
+      this.ev.push({ type: 'onetouch', x: p.x, y: p.y });
+    }
     if (!this.auto) {
       if (p.t.i === 0) this.setCtrl(p, true);
       else if (p.t.i === 1 && wasTeam !== p.t && this.time - this.lastSwitch > 0.3) { const n = this.nearestMine(null); if (n) this.setCtrl(n); }

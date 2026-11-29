@@ -474,6 +474,7 @@ const App = {
       else if (e.type === 'tackle' && e.ok) this.ren.addFx({ kind: 'burst', x: e.x, y: e.y, dur: 350, color: e.team === 0 ? '#C8F04A' : '#FF9F43' }, now);
       else if (e.type === 'sub') this.toast(`${m.teams[e.team].name} 교체: ${e.out} → ${e.in}`, 1800);
       else if (e.type === 'order' && e.team === 1) this.toast(`${m.teams[1].name} 지시: ${ORDERS[e.id]}`, 1500);
+      else if (e.type === 'onetouch') this.ren.addFx({ kind: 'text', text: '원터치!', x: e.x, y: e.y, color: '#C8F04A', dur: 600 }, now);
       else if (e.type === 'gkdrop') this.toast('4초가 지나 골키퍼가 공을 내려놨어요 · 상대가 뺏으러 와요', 1800);
     }
   },
