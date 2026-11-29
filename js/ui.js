@@ -133,11 +133,11 @@ const App = {
   // 작은 설명 말풍선 (특성 등). 다시 누르거나 3.5초 뒤 닫힘
   popTip(el, title, text) {
     const old = $('.tpop', this.stage); if (old) { old.remove(); if (old.dataset.k === title) return; }
-    const sr = this.stage.getBoundingClientRect(), r = el.getBoundingClientRect(), k = sr.width / 844;
+    const r = el.getBoundingClientRect(), c = toStage(r.left + r.width / 2, r.top + r.height / 2);
     const d = document.createElement('div'); d.className = 'tpop'; d.dataset.k = title;
     d.innerHTML = `<b>${U.esc(title)}</b>${U.esc(text)}`;
-    const x = U.clamp((r.left - sr.left) / k, 8, 844 - 268), y = (r.bottom - sr.top) / k + 4;
-    d.style.left = x + 'px'; d.style.top = (y > 300 ? (r.top - sr.top) / k - 64 : y) + 'px';
+    const x = U.clamp(c.x - 30, 8, 844 - 268), y = c.y + 12;
+    d.style.left = x + 'px'; d.style.top = (y > 300 ? c.y - 76 : y) + 'px';
     d.onclick = () => d.remove();
     this.stage.appendChild(d);
     setTimeout(() => d.remove(), 3500);
@@ -160,8 +160,9 @@ const App = {
   tryFull() {
     if (!coarse()) return;
     const d = document.documentElement;
-    try { const f = d.requestFullscreen || d.webkitRequestFullscreen; if (f && !document.fullscreenElement) { const r = f.call(d); if (r && r.catch) r.catch(() => {}); } } catch (e) {}
-    try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {}); } catch (e) {}
+    // 전체 화면이 되면 가로로 고정 시도 (안드로이드 크롬 등. 안 되는 기기는 화면을 눕혀서 보여줌)
+    const lock = () => { try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {}); } catch (e) {} };
+    try { const f = d.requestFullscreen || d.webkitRequestFullscreen; if (f && !document.fullscreenElement) { const r = f.call(d); if (r && r.then) r.then(lock, () => {}); else lock(); } else lock(); } catch (e) {}
   },
 
   // ───── 메인 ─────

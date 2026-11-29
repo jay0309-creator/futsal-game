@@ -1,9 +1,13 @@
 // 시작·입력·화면 맞춤·게임 루프
 'use strict';
-function stagePt(e) {
+// 화면 좌표 → 게임 화면(844×390) 좌표. 세로로 들고 있으면 게임 화면을 90° 돌려 보여주므로 거꾸로 돌려 계산
+function toStage(cx, cy) {
+  const k = App.scale, W = window.innerWidth, H = window.innerHeight;
+  if (App.rot) return { x: 422 + (cy - H / 2) / k, y: 195 - (cx - W / 2) / k };
   const r = App.stage.getBoundingClientRect();
-  return { x: (e.clientX - r.left) / App.scale, y: (e.clientY - r.top) / App.scale };
+  return { x: (cx - r.left) / k, y: (cy - r.top) / k };
 }
+function stagePt(e) { return toStage(e.clientX, e.clientY); }
 const Input = {
   keys: {}, latch: { pass: false, shoot: false }, tj: { id: null, cx: 0, cy: 0, x: 0, y: 0 }, tb: { pass: false, shoot: false, run: false },
   init() {
@@ -77,9 +81,11 @@ const Input = {
 
 function fit() {
   const W = window.innerWidth, H = window.innerHeight;
-  const k = Math.min(W / 844, H / 390);
-  App.scale = k;
-  App.stage.style.transform = `translate(-50%,-50%) scale(${k})`;
+  // 폰을 세로로 들고 있으면 '돌려주세요' 대신 게임 화면을 옆으로 눕혀서 보여줌 → 폰만 돌리면 바로 가로 화면
+  const rot = H > W * 1.05;
+  const k = rot ? Math.min(H / 844, W / 390) : Math.min(W / 844, H / 390);
+  App.scale = k; App.rot = rot;
+  App.stage.style.transform = `translate(-50%,-50%)${rot ? ' rotate(90deg)' : ''} scale(${k})`;
   const rk = Math.min(3, Math.max(1, k * (window.devicePixelRatio || 1)));
   App.rk = rk;
   App.ren.resize(rk);
