@@ -4,11 +4,11 @@ const LOOKS = [
   { skin: '#F1C99D', hair: '#9A6532' }, { skin: '#F3CBA2', hair: '#A9472F' }, { skin: '#E3B286', hair: '#4A3627' },
   { skin: '#8D5B45', hair: '#1E1E1E' }, { skin: '#F4D3AE', hair: '#B9A45E' },
 ];
-// 골대 192×128px = 3m×2m (64px/m)
-const PKG = { x0: 326, x1: 518, y0: 86, y1: 214, cx: 422, sx: 422, sy: 306 };
+// 골대 252×168px (3:2 비율 유지, 이전보다 크게)
+const PKG = { x0: 296, x1: 548, y0: 58, y1: 226, cx: 422, sx: 422, sy: 316 };
 const PKW = PKG.x1 - PKG.x0, PKH = PKG.y1 - PKG.y0;
 const OUTLINE = 'rgba(8,14,12,.62)';
-const GK_SC = 1.7, KICK_SC = 1.9; // 그림 단위 → px
+const GK_SC = 1.62, KICK_SC = 1.9; // 그림 단위 → px
 
 function pkGrad(g, x0, y0, x1, y1, base, hi, lo) {
   const gr = g.createLinearGradient(x0, y0, x1, y1);
@@ -468,7 +468,7 @@ class Shootout {
     const c = A.gz.c - 1, top = A.gz.r === 0;
     if (c !== 0) {
       const ty = top ? PKG.y1 - PKH * 0.6 : PKG.y1 - 13 * GK_SC;
-      let x = base.x + c * PKW * 0.09 * e, y = U.lerp(base.y, ty, e) - Math.sin(Math.PI * k) * (top ? 12 : 5) + dip;
+      let x = base.x + c * PKW * 0.17 * e, y = U.lerp(base.y, ty, e) - Math.sin(Math.PI * k) * (top ? 12 : 5) + dip;
       let rot = c * (top ? 1.2 : 1.48) * e;
       const f = U.clamp((A.t - 0.94) / 0.3, 0, 1);
       if (f > 0) { y = U.lerp(y, PKG.y1 - 9 * GK_SC, f * f); rot = c * U.lerp(top ? 1.2 : 1.48, 1.56, f); }
@@ -612,13 +612,13 @@ class Shootout {
     }
     // 가운데 제목
     g.textAlign = 'center'; g.textBaseline = 'alphabetic';
-    g.fillStyle = 'rgba(15,26,23,.88)'; g.beginPath(); rrPath(g, 262, 8, 320, info ? 46 : 30, 12); g.fill();
+    g.fillStyle = 'rgba(15,26,23,.88)'; g.beginPath(); rrPath(g, 262, 3, 320, info ? 44 : 30, 12); g.fill();
     g.fillStyle = '#F2F5F3'; g.font = '20px "Black Han Sans", "Noto Sans KR", sans-serif';
-    g.fillText(this.sudden() && this.phase !== 'end' ? '서든데스' : '승부차기', 422, 30);
+    g.fillText(this.sudden() && this.phase !== 'end' ? '서든데스' : '승부차기', 422, 25);
     if (info) {
       g.font = '500 11px "Noto Sans KR", sans-serif'; g.fillStyle = '#C9D6CF';
       const nth = this.n[this.turn] + 1;
-      g.fillText(T[this.turn].name + ' ' + nth + '번째 키커 · ' + info.name + ' · ' + footLabel(info), 422, 46);
+      g.fillText(T[this.turn].name + ' ' + nth + '번째 키커 · ' + info.name + ' · ' + footLabel(info), 422, 40);
     }
     // 오른쪽 패널
     if (this.phase === 'aim') {
