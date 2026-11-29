@@ -678,7 +678,18 @@ const App = {
     const T0 = m.teams[0], T1 = m.teams[1];
     const won = res.pk ? res.pk[0] > res.pk[1] : res.my > res.op, draw = !res.pk && res.my === res.op;
     const title = c.tour ? `${ROUND_NAMES[tr.last ? tr.last.round : 0]} ${won ? '승리' : '탈락'}` : won ? '승리' : draw ? '무승부' : '패배';
-    const sc = (ti) => m.goals.filter((g) => g.team === ti).map((g) => `<div>${U.esc(g.scorer)}${g.own ? ' (자책)' : ''} <span style="color:var(--mut)">${g.label}</span></div>`).join('') || '<div style="color:var(--mut)">-</div>';
+    const goalsLine = (ti) => m.goals.filter((g) => g.team === ti).map((g) => `${U.esc(g.scorer)}${g.own ? '(자책)' : ''} ${g.label.replace('전반 ', '전').replace('후반 ', '후')}`).join(', ');
+    const RT = m.ratings();
+    const all = RT[0].concat(RT[1]);
+    const mom = all.slice().sort((a, b) => b.r - a.r)[0];
+    const rCol = (r) => (r >= 8 ? '#C8F04A' : r >= 7 ? '#9BD06A' : r >= 6 ? '#C9D6CF' : '#FF9F43');
+    const sc = (ti) => RT[ti].map((e) => {
+      const s = e.s, bits = [];
+      if (s.g) bits.push(s.g + '골'); if (s.a) bits.push(s.a + '도움');
+      if (e.isGK) bits.push('선방 ' + s.sv); else { if (s.ps) bits.push('패스 ' + s.pok + '/' + s.ps); if (s.tk) bits.push('태클 ' + s.tk); }
+      const isMom = mom && e === mom;
+      return `<div style="display:flex;align-items:center;gap:5px;height:19px">${posChip(e.pos)}<b style="min-width:0;max-width:92px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11.5px">${U.esc(e.name)}</b>${isMom ? '<span class="chip" style="background:var(--gold);color:#0F1A17;height:15px">MOM</span>' : ''}<span style="flex:1;font-size:10px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${bits.join(' · ')}</span><b style="width:26px;text-align:right;color:${rCol(e.r)}">${e.r.toFixed(1)}</b></div>`;
+    }).join('') || '<div style="color:var(--mut)">-</div>';
     const pt = m.stats.poss[0] + m.stats.poss[1] || 1;
     const p0 = Math.round(m.stats.poss[0] / pt * 100);
     const row = (k, a, b) => `<b>${a}</b><span class="k">${k}</span><b>${b}</b>`;
@@ -689,14 +700,14 @@ const App = {
       <div class="lbl" style="margin-top:4px">${c.mode === 'manager' ? '감독 모드' : '직접 플레이'} · ${c.tour ? '토너먼트' : '친선전'} · 난이도 ${c.level}</div>
       <div class="disp" style="font-size:24px;color:${won ? 'var(--acc)' : draw ? 'var(--tx)' : 'var(--warn)'}">${title}</div>
       <div class="res-score">
-        <div style="display:flex;flex-direction:column;align-items:center;gap:4px;width:150px">${flag(T0.code, 56, 42)}<b>${T0.name}</b></div>
+        <div style="display:flex;flex-direction:column;align-items:center;gap:3px;width:190px">${flag(T0.code, 48, 36)}<b>${T0.name}</b><span style="font-size:10px;color:var(--mut2);text-align:center;line-height:1.3">${goalsLine(0)}</span></div>
         <div style="text-align:center"><div class="disp n">${res.my} : ${res.op}</div>${res.pk ? `<div style="font-size:12px;color:var(--mut2)">승부차기 ${res.pk[0]} : ${res.pk[1]}</div>` : ''}</div>
-        <div style="display:flex;flex-direction:column;align-items:center;gap:4px;width:150px">${flag(T1.code, 56, 42)}<b>${T1.name}</b></div>
+        <div style="display:flex;flex-direction:column;align-items:center;gap:3px;width:190px">${flag(T1.code, 48, 36)}<b>${T1.name}</b><span style="font-size:10px;color:var(--mut2);text-align:center;line-height:1.3">${goalsLine(1)}</span></div>
       </div>
-      <div style="display:flex;gap:18px;width:100%;flex:1;min-height:0">
-        <div class="card" style="flex:1;padding:8px 12px;font-size:12px;display:flex;flex-direction:column;gap:2px;overflow:auto">${sc(0)}</div>
-        <div class="card stbl" style="width:280px;padding:8px 12px">${row('슈팅', stats.shots[0], stats.shots[1])}${row('유효 슈팅', stats.onT[0], stats.onT[1])}${row('점유율', p0 + '%', (100 - p0) + '%')}${row('패스', stats.passes[0], stats.passes[1])}${row('패스 성공', pct(0), pct(1))}${row('태클 성공', stats.tk[0], stats.tk[1])}</div>
-        <div class="card" style="flex:1;padding:8px 12px;font-size:12px;display:flex;flex-direction:column;gap:2px;overflow:auto;text-align:right">${sc(1)}</div>
+      <div style="display:flex;gap:10px;width:100%;flex:1;min-height:0">
+        <div class="card scroll" style="flex:1;min-width:0;padding:6px 10px;font-size:12px;display:flex;flex-direction:column;gap:1px"><div class="lbl">선수 평점</div>${sc(0)}</div>
+        <div class="card stbl" style="width:220px;padding:8px 10px;align-content:start">${row('슈팅', stats.shots[0], stats.shots[1])}${row('유효 슈팅', stats.onT[0], stats.onT[1])}${row('점유율', p0 + '%', (100 - p0) + '%')}${row('패스', stats.passes[0], stats.passes[1])}${row('패스 성공', pct(0), pct(1))}${row('태클 성공', stats.tk[0], stats.tk[1])}</div>
+        <div class="card scroll" style="flex:1;min-width:0;padding:6px 10px;font-size:12px;display:flex;flex-direction:column;gap:1px"><div class="lbl">선수 평점</div>${sc(1)}</div>
       </div>
       <div style="display:flex;gap:8px">${c.tour ? '<button class="btn pri" data-a="brk">대진표로</button>' : '<button class="btn" data-a="home">메인으로</button><button class="btn pri" data-a="again">다시 하기</button>'}</div>
     </div>`, {

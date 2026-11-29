@@ -100,6 +100,7 @@ class Match {
     field.forEach((p, k) => { p.slot = order[k] != null ? order[k] : k % 5; });
   }
   all() { return this.teams[0].players.concat(this.teams[1].players); }
+  pst(p) { const t = p.t; t.pst = t.pst || {}; return t.pst[p.idx] || (t.pst[p.idx] = { g: 0, a: 0, sh: 0, ot: 0, ps: 0, pok: 0, tk: 0, tkf: 0, rec: 0, sv: 0 }); }
   other(t) { return this.teams[1 - t.i]; }
   gk(t) { return t.players.find((p) => p.isGK); }
   fx(t, x) { return t.dir > 0 ? x : PITCH.L - x; }
@@ -506,6 +507,8 @@ class Match {
     b.last = p; b.passer = type === 'pass' ? p : null; b.target = target || null;
     b.shot = type === 'shot' ? { by: p } : null;
     b.wasShot = type === 'shot';
+    b.shotBy = type === 'shot' ? p : null;
+    if (type === 'pass') this.pst(p).ps++; else if (type === 'shot') this.pst(p).sh++;
     b.tested.clear(); b.kt = 0;
     p.kcd = 0.28; p.carryT = 0;
     if (type === 'pass') this.stats.passes[p.t.i]++;
@@ -541,10 +544,10 @@ class Match {
       b.last = p; b.passer = b.target = b.shot = null; b.tested.clear(); b.kt = 0;
       p.state = 'frz'; p.st = 0.6;
       c.state = 'stum'; c.st = 0.45; c.kcd = 0.45; c.carryT = 0;
-      this.stats.tackles[p.t.i]++;
+      this.stats.tackles[p.t.i]++; this.pst(p).tk++;
       this.ev.push({ type: 'tackle', ok: true, team: p.t.i, x: b.x, y: b.y });
     } else {
-      p.state = 'fall'; p.st = fallT;
+      p.state = 'fall'; p.st = fallT; this.pst(p).tkf++;
       this.ev.push({ type: 'tackle', ok: false, team: p.t.i, x: p.x, y: p.y });
     }
   }
@@ -1135,7 +1138,7 @@ class Match {
       if (!isShot && sp < 20) pr = 0.97;
       else pr = 0.95 - gap / reach * 0.55 - Math.max(0, sp / (isShot ? SHOT_MUL : 1) - 15) / 28 - (b.z > 1.5 ? 0.1 : 0) + lv.gk + (g.s.gpos - 72) / 250;
       if (Math.random() < pr) {
-        if (counted) { this.stats.onT[1 - t.i]++; b.wasShot = false; }
+        if (counted) { this.stats.onT[1 - t.i]++; b.wasShot = false; if (b.shotBy) this.pst(b.shotBy).ot++; this.pst(g).sv++; }
         if (isShot) this.ev.push({ type: 'save', team: t.i });
         b.x = px;
         if (!isShot || sp / SHOT_MUL < 17 || Math.random() < 0.3) {
@@ -1202,7 +1205,8 @@ class Match {
   gainBall(p) {
     const b = this.ball;
     const wasTeam = b.owner ? b.owner.t : (b.last ? b.last.t : null);
-    if (b.passer && b.passer !== p && b.passer.t === p.t && !b.owner) this.stats.passOk[p.t.i]++;
+    if (b.passer && b.passer !== p && b.passer.t === p.t && !b.owner) { this.stats.passOk[p.t.i]++; this.pst(b.passer).pok++; }
+    if (wasTeam && wasTeam !== p.t && this.phase === 'play') this.pst(p).rec++;
     if (b.last !== p) p.assist = (b.last && b.last.t === p.t && b.passer === b.last) ? b.last : null;
     b.owner = p; b.z = 0; b.vz = 0; b.shot = null; b.wasShot = false; b.tested.clear();
     for (const q of this.ps) q.recv = null;
@@ -1374,8 +1378,10 @@ class Match {
     const assist = !own && scorer && scorer.assist ? scorer.assist : null;
     const before = this.score.slice();
     this.score[att.i]++;
-    if (!own && b.wasShot) this.stats.onT[att.i]++;
+    if (!own && b.wasShot) { this.stats.onT[att.i]++; if (b.shotBy) this.pst(b.shotBy).ot++; }
     b.wasShot = false;
+    if (!own && scorer) this.pst(scorer).g++;
+    if (assist) this.pst(assist).a++;
     const side = b.x < 22 ? 0 : 44;
     b.x = side === 0 ? -0.6 : 44.6; b.vx = b.vy = b.vz = 0; b.z = 0; b.owner = null; b.shot = null;
     const el = Math.max(0, Math.min(this.halfLen, this.halfLen - this.clock));
@@ -1417,6 +1423,28 @@ class Match {
     this.half = 2; this.clock = this.halfLen;
     for (const t of this.teams) t.dir = -t.dir;
     this.kickoff(1 - this.first);
+  }
+  // 선수별 평점 (10점 만점, 기본 6.0)
+  ratings() {
+    const out = [[], []];
+    const diff = this.score[0] - this.score[1];
+    for (const t of this.teams) {
+      const conc = this.score[1 - t.i], res = Math.sign(t.i === 0 ? diff : -diff);
+      for (const k of Object.keys(t.mins)) {
+        const min = t.mins[k]; if (min < 5) continue;
+        const info = playerInfo(t.code, +k);
+        const s = (t.pst && t.pst[k]) || { g: 0, a: 0, sh: 0, ot: 0, ps: 0, pok: 0, tk: 0, tkf: 0, rec: 0, sv: 0 };
+        const share = Math.min(1, min / (this.halfLen * 2));
+        let r = 6.0 + s.g * 1.0 + s.a * 0.6 + s.ot * 0.12 - (s.sh - s.ot) * 0.05 + s.pok * 0.03 - (s.ps - s.pok) * 0.08 + s.tk * 0.25 - s.tkf * 0.05 + s.rec * 0.06;
+        if (info.isGK) r += s.sv * 0.35 - conc * 0.3 + (conc === 0 ? 0.6 : 0);
+        else if (info.pos === 'DF') r += conc === 0 ? 0.4 * share : -conc * 0.08 * share;
+        r += res * 0.3 * share;
+        r = Math.round(U.clamp(r, 3, 10) * 10) / 10;
+        out[t.i].push({ idx: +k, name: info.name, pos: info.pos, isGK: info.isGK, r, s, min });
+      }
+      out[t.i].sort((a, b) => b.r - a.r);
+    }
+    return out;
   }
   // 경기 후 출전 시간 기록 (토너먼트 피로)
   minutes(ti) { return this.teams[ti].mins; }

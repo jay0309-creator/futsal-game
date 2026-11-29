@@ -261,9 +261,12 @@ class Shootout {
   }
   natural(info) { return info.foot === 'L' ? 1 : -1; } // 오른발잡이는 골키퍼 기준 오른쪽(화면 왼쪽)이 자연스러움
   sho(info) { return info.isGK ? 45 : info.stats.sho; }
+  // 넘어가기 시작하는 세기: 슛 능력치가 높을수록 세게 차도 안 넘어감
+  overT(info) { return 0.72 + this.sho(info) / 100 * 0.14; }
   wobbleAmp(info) {
-    let a = 0.05 + (100 - this.sho(info)) / 100 * 0.35;
-    if (this.sudden()) a *= 1.4;
+    let a = 0.03 + (100 - this.sho(info)) / 100 * 0.5;
+    if (this.sudden()) a *= info.traits.includes('해결사') ? 1.15 : 1.4;
+    if (info.traits.includes('피니셔')) a *= 0.75;
     if (this.keeper().traits.includes('PK 장인')) a *= 1.25;
     if (info.foot !== 'B' && Math.sign(this.aim.u) === -this.natural(info) && Math.abs(this.aim.u) > 0.3) a *= 1 + (5 - info.wf) * 0.06;
     return a;
@@ -330,11 +333,11 @@ class Shootout {
       const side = r < 0.45 ? nat : r < 0.8 ? -nat : 0;
       u = side * (0.45 + Math.random() * 0.4) + (side === 0 ? U.randn() * 0.15 : 0);
       v = 0.12 + Math.random() * 0.65;
-      const sig = 0.06 + (100 - this.sho(info)) / 100 * 0.28 + (this.sudden() ? 0.04 : 0);
+      const sig = 0.04 + (100 - this.sho(info)) / 100 * 0.32 + (this.sudden() ? 0.04 : 0);
       u += U.randn() * sig; v += U.randn() * sig * 0.7;
-      pw = U.clamp(0.5 + Math.random() * 0.3 + U.randn() * 0.05, 0.3, 0.92);
+      pw = U.clamp(this.overT(info) - 0.12 + U.randn() * (0.04 + (100 - this.sho(info)) / 100 * 0.15), 0.3, 0.95);
     }
-    if (pw > 0.8) v += (pw - 0.8) * 2.6;
+    if (pw > this.overT(info)) v += (pw - this.overT(info)) * 3.2;
     if (pw < 0.25) v -= 0.08;
     v = Math.max(0.03, v);
     // 골키퍼 선택
@@ -343,7 +346,7 @@ class Shootout {
     if (this.userKeeping() && this.userZone) gz = this.userZone;
     else {
       const lvl = this.o.user === 1 - this.turn ? 3 : this.o.level;
-      const read = 0.06 + lvl * 0.035 + (gk.traits.includes('PK 장인') ? 0.1 : 0);
+      const read = 0.06 + lvl * 0.035 + (gk.traits.includes('PK 장인') ? 0.1 : 0) + ((gk.isGK ? gk.stats.gpos : 50) - 75) / 300;
       if (Math.random() < read) gz = { c: col(u), r: row(v) };
       else { const r = Math.random(); gz = { c: r < 0.38 ? 0 : r < 0.62 ? 1 : 2, r: Math.random() < .5 ? 0 : 1 }; }
     }
@@ -362,8 +365,9 @@ class Shootout {
         if (bc !== 1) p -= Math.max(0, au - 0.6) / 0.4 * 0.3 + (br === 0 ? Math.max(0, v - 0.7) / 0.3 * 0.2 : 0);
       } else if (Math.abs(bc - gz.c) === 1) p = bc === 1 ? (br === 1 ? 0.18 : 0.05) - pw * 0.08 : 0.05;
       if (pw < 0.3 && Math.abs(bc - gz.c) <= 1) p += 0.25;
-      const gkRea = gk.isGK ? gk.stats.rea : 50;
-      p += (gkRea - 75) / 200;
+      const gkRea = gk.isGK ? gk.stats.rea : 50, gkPos = gk.isGK ? gk.stats.gpos : 50;
+      p += (gkRea - 75) / 200 + (gkPos - 75) / 250;
+      p -= (this.sho(info) - 75) / 220; // 슛 좋은 키커는 더 구석·더 세게
       if (!this.userKeeping()) p += LEVELS[this.o.level].gk * (this.userKicking() ? 1 : 0.5);
       if (gk.traits.includes('PK 장인')) p += 0.15;
       saved = Math.random() < U.clamp(p, 0, 0.92);
@@ -618,7 +622,15 @@ class Shootout {
     if (info) {
       g.font = '500 11px "Noto Sans KR", sans-serif'; g.fillStyle = '#C9D6CF';
       const nth = this.n[this.turn] + 1;
-      g.fillText(T[this.turn].name + ' ' + nth + '번째 키커 · ' + info.name + ' · ' + footLabel(info), 422, 40);
+      const tr = info.traits.filter((x) => x === '피니셔' || x === '해결사');
+      g.fillText(T[this.turn].name + ' ' + nth + '번째 키커 · ' + info.name + ' · ' + footLabel(info) + ' · 슛 ' + this.sho(info) + (tr.length ? ' · ' + tr.join('·') : ''), 422, 40);
+      // 골키퍼 능력치
+      const gk = this.keeper(), gt = gk.isGK ? '반응 ' + gk.stats.rea + ' · 위치 ' + gk.stats.gpos : '';
+      const gtxt = 'GK ' + gk.name + (gt ? ' · ' + gt : '') + (gk.traits.includes('PK 장인') ? ' · PK 장인' : '');
+      g.font = '700 10px "Noto Sans KR", sans-serif';
+      const gw = g.measureText(gtxt).width + 14;
+      g.fillStyle = 'rgba(15,26,23,.85)'; g.beginPath(); rrPath(g, 422 - gw / 2, PKG.y1 + 6, gw, 16, 8); g.fill();
+      g.fillStyle = gk.traits.includes('PK 장인') ? '#F5C542' : '#C9D6CF'; g.textBaseline = 'middle'; g.fillText(gtxt, 422, PKG.y1 + 14); g.textBaseline = 'alphabetic';
     }
     // 오른쪽 패널
     if (this.phase === 'aim') {
@@ -626,9 +638,10 @@ class Shootout {
       g.fillStyle = '#0F1A17'; g.strokeStyle = '#3A4E44'; g.lineWidth = 1;
       g.beginPath(); rrPath(g, x, y0, 16, h, 8); g.fill(); g.stroke();
       g.save(); g.beginPath(); rrPath(g, x, y0, 16, h, 8); g.clip();
-      g.fillStyle = 'rgba(255,159,67,.45)'; g.fillRect(x, y0, 16, h * 0.2);
-      g.fillStyle = 'rgba(200,240,74,.28)'; g.fillRect(x, y0 + h * 0.2, 16, h * 0.5);
-      g.fillStyle = this.pw > 0.8 ? '#FF9F43' : '#E6ECE8'; g.fillRect(x, y0 + h * (1 - this.pw), 16, h * this.pw);
+      const oT = this.overT(info);
+      g.fillStyle = 'rgba(255,159,67,.45)'; g.fillRect(x, y0, 16, h * (1 - oT));
+      g.fillStyle = 'rgba(200,240,74,.28)'; g.fillRect(x, y0 + h * (1 - oT), 16, h * (oT - 0.3));
+      g.fillStyle = this.pw > oT ? '#FF9F43' : '#E6ECE8'; g.fillRect(x, y0 + h * (1 - this.pw), 16, h * this.pw);
       g.restore();
       g.font = '700 9px "Noto Sans KR", sans-serif'; g.textAlign = 'right';
       g.fillStyle = '#FF9F43'; g.fillText('넘어감', x - 5, y0 + 12);
