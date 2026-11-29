@@ -411,7 +411,7 @@ const App = {
       if (coarse()) {
         h += `<div class="ctl" id="ctl"><div class="jzone" id="jz"></div><div class="joy" id="joy" style="left:80px;top:270px"><i></i></div>
           <button class="abtn run" id="b-run">달리기</button><button class="abtn pass" id="b-pass">패스</button><button class="abtn shoot" id="b-shoot">슛</button></div>`;
-      } else h += '<div class="keys"><b>방향키</b> 이동 · <b>S</b> 패스/전환 · <b>D</b> 슛/태클 · <b>E</b> 달리기 · 키퍼: <b>S</b> 짧게 <b>D</b> 길게 · <b>Esc</b> 일시정지</div>';
+      } else h += '<div class="keys"><b>방향키</b> 이동 · <b>S</b> 패스/전환 · <b>D</b> 슛(바로)/태클 · <b>E</b> 달리기 · 키퍼: <b>S</b> 짧게 <b>D</b> 길게 · <b>Esc</b> 일시정지</div>';
       h += `<div class="stam" id="h-stam" style="${coarse() ? '' : 'left:auto;right:12px;transform:none'}">경기 체력 <span class="bar"><i></i></span><span id="h-stv"></span></div>`;
     }
     this.hud.innerHTML = h;
@@ -658,7 +658,7 @@ const App = {
     const rec = this.rec(c.mode);
     if (c.tour) {
       const tr = this.tour;
-      Tour.record(tr, res, Object.assign({}, m.minutes(0)), this.used, m.halfLen);
+      Tour.record(tr, res, Object.assign({}, m.minutes(0)), this.used, m.halfLen, m.goals.map((g) => Object.assign({}, g)));
       if (tr.status !== 'on' && !tr.recorded) {
         rec.tp++;
         if (tr.status === 'champ') rec.champs.unshift({ team: tr.team, level: tr.level, type: tr.type, date: today() });
@@ -754,7 +754,7 @@ const App = {
     this.set(`<div class="scr" style="gap:6px">
       <div class="hdr"><button class="back" data-a="home" aria-label="메인으로">${IC.back}</button><h2>토너먼트 · ${tr.status === 'on' ? ROUND_NAMES[tr.round] : '종료'}</h2>
         <span style="font-size:11.5px;color:var(--mut)">${tr.mode === 'manager' ? '감독 모드' : '직접 플레이'} · ${tr.type === 'challenge' ? '도전' : '일반'} · 난이도 ${Tour.level(tr)} · 자동 저장됨</span> ${status}
-        <div style="margin-left:auto;display:flex;gap:6px">${tr.status === 'on' ? `<button class="btn pri sm" data-a="prep">${ROUND_NAMES[tr.round]} 준비 · vs ${TEAMS[opp].name}</button>` : `<button class="btn sm" data-a="home">메인으로</button>${tr.status === 'champ' ? '<button class="btn pri sm" data-a="cup">우승 화면</button>' : ''}${more ? `<button class="btn pri sm" data-a="nextr">다음 · ${nextName} 결과</button>` : ''}`}</div></div>
+        <div style="margin-left:auto;display:flex;gap:6px">${tr.status === 'on' ? `<button class="btn pri sm" data-a="prep">${ROUND_NAMES[tr.round]} 준비 · vs ${TEAMS[opp].name}</button>` : `<button class="btn sm" data-a="home">메인으로</button>${tr.status === 'champ' ? '<button class="btn pri sm" data-a="cup">우승 화면</button>' : ''}${more ? `<button class="btn pri sm" data-a="nextr">다음 · ${nextName} 결과</button>` : ''}${Tour.finished(tr) ? '<button class="btn pri sm" data-a="awards">시상식</button>' : ''}`}</div></div>
       <div class="brk">
         <svg width="844" height="320" style="position:absolute;left:-16px;top:0;pointer-events:none" aria-hidden="true"><g transform="translate(16 0)"><path d="${lines.join(' ')}" fill="none" stroke="#3A4E44" stroke-width="1.5"/></g></svg>
         <div style="position:absolute;left:-16px;top:0;width:844px;height:320px">${labels}${boxes.join('')}
@@ -765,6 +765,7 @@ const App = {
       home: () => this.main(),
       prep: () => { this.st.sel = null; this.squad('tmatch'); },
       nextr: () => { Tour.simNext(tr); U.store.set('tour_' + tr.mode, tr); this.bracket(); },
+      awards: () => this.awards(),
       cup: () => this.champion(),
     });
   },
@@ -777,8 +778,8 @@ const App = {
       <div style="display:flex;align-items:center;gap:10px">${flag(tr.team, 48, 36)}<b class="disp" style="font-size:26px">${T.name}</b></div>
       <div style="font-size:12px;color:var(--mut2)">${tr.mode === 'manager' ? '감독 모드' : '직접 플레이'} · ${tr.type === 'challenge' ? '도전 (난이도 ' + tr.level + '→' + Math.min(5, tr.level + 3) + ')' : '일반 · 난이도 ' + tr.level} · ${today()} · 기록 저장됨</div>
       ${tr.last ? `<div style="font-size:13px">결승 ${tr.last.res.my} : ${tr.last.res.op}${tr.last.res.pk ? ` (승부차기 ${tr.last.res.pk[0]}:${tr.last.res.pk[1]})` : ''} vs ${TEAMS[tr.last.opp].name}</div>` : ''}
-      <div style="display:flex;gap:8px;margin-top:6px"><button class="btn" data-a="brk">대진표 보기</button><button class="btn" data-a="rec">기록 보기</button><button class="btn pri" data-a="home">메인으로</button></div>
-    </div>`, { brk: () => this.bracket(), rec: () => this.records(tr.mode), home: () => this.main() });
+      <div style="display:flex;gap:8px;margin-top:6px"><button class="btn" data-a="brk">대진표 보기</button><button class="btn" data-a="rec">기록 보기</button><button class="btn pri" data-a="aw">시상식</button><button class="btn" data-a="home">메인으로</button></div>
+    </div>`, { brk: () => this.bracket(), rec: () => this.records(tr.mode), aw: () => this.awards(), home: () => this.main() });
     const scr = $('.scr', this.ui);
     for (let i = 0; i < 46; i++) {
       const c = document.createElement('i'); c.className = 'conf';
@@ -786,6 +787,38 @@ const App = {
       c.style.animationDuration = (1.6 + Math.random() * 2) + 's'; c.style.animationDelay = Math.random() * 1.2 + 's';
       scr.appendChild(c);
     }
+  },
+
+  // ───── 시상식 ─────
+  awards() {
+    const tr = this.tour;
+    if (!tr || !Tour.finished(tr)) return this.bracket();
+    const A = Tour.awards(tr);
+    const mine = (e) => e && e.code === tr.team;
+    const card = (title, sub, e, line, color) => {
+      if (!e) return `<div class="card" style="flex:1;padding:12px"><div class="lbl">${title}</div><div style="color:var(--mut);font-size:12px;margin-top:8px">해당 없음</div></div>`;
+      const p = playerInfo(e.code, e.idx);
+      return `<div class="card" style="flex:1;min-width:0;padding:10px 12px;display:flex;flex-direction:column;gap:5px;${mine(e) ? 'border-color:var(--acc);box-shadow:0 0 0 2px rgba(200,240,74,.2)' : ''}">
+        <div style="display:flex;align-items:center;gap:6px;color:${color}">${IC.trophy(16, color)}<b style="font-size:13px">${title}</b></div>
+        <div style="font-size:10px;color:var(--mut)">${sub}</div>
+        <div style="display:flex;align-items:center;gap:7px;margin-top:2px">${flag(e.code, 26, 20)}<div style="min-width:0"><div class="disp" style="font-size:18px;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${U.esc(p.name)}</div><div style="font-size:10.5px;color:var(--mut2)">${TEAMS[e.code].name} · ${p.pos}</div></div></div>
+        <div style="font-size:12px;font-weight:700;color:var(--tx)">${line}</div></div>`;
+    };
+    const top = A.top.map((e, i) => { const p = playerInfo(e.code, e.idx); return `<div style="display:flex;align-items:center;gap:7px;height:22px;font-size:12px;${mine(e) ? 'color:var(--acc)' : ''}"><b style="width:16px;text-align:right">${i + 1}</b>${flag(e.code, 18, 13)}<span style="flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${U.esc(p.name)} <span style="color:var(--mut)">· ${TEAMS[e.code].name}</span></span><b>${e.g}골</b><span style="color:var(--mut);width:34px;text-align:right">${e.a}도움</span></div>`; }).join('');
+    this.set(`<div class="scr" style="gap:8px">
+      <div class="hdr"><button class="back" data-a="brk" aria-label="대진표로">${IC.back}</button><h2>시상식</h2>
+        <span style="font-size:12px;color:var(--mut2);display:flex;align-items:center;gap:6px">우승 ${flag(A.champ, 20, 15)} <b style="color:var(--gold)">${TEAMS[A.champ].name}</b></span>
+        <button class="btn sm" data-a="home" style="margin-left:auto">메인으로</button></div>
+      <div style="display:flex;gap:8px">
+        ${card('골든볼', '대회 MVP', A.mvp, A.mvp ? `${A.mvp.g}골 ${A.mvp.a}도움` : '', '#F5C542')}
+        ${card('골든부츠', '득점왕', A.boot, A.boot ? `${A.boot.g}골 · ${A.boot.a}도움` : '', '#F5C542')}
+        ${card('도움왕', '어시스트 1위', A.ast, A.ast ? `${A.ast.a}도움 · ${A.ast.g}골` : '', '#C9D6CF')}
+        ${card('골든글러브', '최우수 골키퍼', A.glove, `${A.glove.games}경기 ${A.glove.conceded}실점`, '#7FD3FF')}
+      </div>
+      <div class="card" style="flex:1;min-height:0;padding:8px 12px;display:flex;flex-direction:column;gap:2px">
+        <div class="lbl" style="margin-bottom:2px">득점 순위</div>${top || '<div style="color:var(--mut);font-size:12px">득점 기록이 없어요</div>'}
+        <div style="margin-top:auto;font-size:10px;color:var(--mut)">직접 한 경기는 실제 득점·도움, 나머지 경기는 선수 능력치로 계산한 기록 · 골든볼은 득점·도움·팀 성적 종합</div>
+      </div></div>`, { brk: () => this.bracket(), home: () => this.main() });
   },
 
   // ───── 기록·크레딧 ─────
