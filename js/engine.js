@@ -5,7 +5,7 @@ const FR = 5.8; // 땅볼 감속 (m/s²)
 const SHOT_FULL = 1 / 1.2; // (승부차기 외에는 안 씀)
 const PASS_MUL = 1.44; // 패스 공 속도 배율 (처음 대비 1.2×1.2)
 const SHOT_MUL = 1.4; // 슛 공 속도 배율
-const GK_ADJ = 0.14; // 5:5 개편: 경기당 3~4골 목표로 키퍼 보정
+const GK_ADJ = 0.185; // 5:5 개편: 경기당 3~4골 목표로 키퍼 보정 (넓게 쓰기·빈 공간 침투 넣으면서 0.14 → 0.185, 경기당 골 유지)
 const ONE_BASE = 0.32; // 1:1이면 특성 없어도 키퍼 선방 확률을 이만큼 깎음
 const AUTO_TK_DEF = 80; // 이 수비 능력치 이상이면 직접 조작 중에도 자동 태클
 const USER_PASS_ERR = 0.7; // 직접 플레이 내 패스 방향 오차 배율
@@ -923,10 +923,10 @@ class Match {
     // 공격 땐 앞선수는 더 높게, 뒷선수는 조금 낮게 → 세로로 길게
     if (ph === 'att') af = U.clamp(af + (F[1] - 0.62) * 0.6, 0, 1.15);
     let f = U.lerp(F[0], F[1], af) * 44;
-    // 공격 땐 좌우로 넓게(가로폭 약 15m), 수비 땐 좁게
-    const ws = ph === 'att' ? 1.6 : 0.95;
+    // 공격 땐 좌우로 넓게(가로폭 약 17m), 수비 땐 좁게. 공격 땐 공 쪽으로 덜 끌려가게(5%)
+    const ws = ph === 'att' ? 1.8 : 0.95;
     let y = 11 + (F[2] - 0.5) * 22 * w / 1.12 * ws;
-    y += (b.y - y) * (ph === 'def' ? 0.28 : 0.1);
+    y += (b.y - y) * (ph === 'def' ? 0.28 : 0.05);
     if (ph === 'def') f = Math.min(f, bf - 1.5 + (F[0] > 0.4 ? 4 : 0));
     f = U.clamp(f, 2, 42.5); y = U.clamp(y, 1.5, 20.5);
     return [this.wx(t, f), y];
@@ -1052,6 +1052,11 @@ class Match {
         if (r) return this.startRun(p, 'run', r[0], r[1], 0.3);
       }
     }
+    // 7) 빈 공간 침투: 근처 10m 안에 주변 5m가 텅 빈 공간이 생기면(수비가 압박하러 빠져나간 자리 등) 가장 가까운 동료가 바로 뛰어듦
+    if (pr > 1.6 && !busy('space') && Math.random() < 0.2) {
+      const r = this.openSpace(p, car);
+      if (r) return this.startRun(p, 'space', r[0], r[1], 0.2);
+    }
     // 역할별 자리
     let tgt;
     if (p === t.supporter) tgt = this.supportPos(p);
@@ -1067,6 +1072,33 @@ class Match {
     }
     p.spr = U.dist(p.x, p.y, tgt[0], tgt[1]) > (p === t.supporter ? 4 : 6) && p.gauge > 0.4;
     return tgt;
+  }
+  openSpace(p, car) {
+    const t = p.t, o = this.other(t), pf = this.fx(t, p.x);
+    let best = null, bs = 0;
+    for (let k = 0; k < 12; k++) {
+      const a = k * Math.PI / 6;
+      for (const r of [6, 8.5]) {
+        const x = p.x + Math.cos(a) * r, y = p.y + Math.sin(a) * r, f = this.fx(t, x);
+        if (y < 2 || y > 20 || f < pf - 1 || f > 40.5 || f < 8) continue;
+        let od = 9;
+        for (const q of o.players) od = Math.min(od, U.dist(x, y, q.x, q.y));
+        if (od < 5) continue;
+        let near = true;
+        for (const q of t.players) {
+          if (q === p || q.isGK) continue;
+          const dq = U.dist(x, y, q.x, q.y);
+          if (dq < 4 || (q !== car && dq < r)) { near = false; break; } // 동료가 이미 있거나 더 가까우면 그 동료 몫
+        }
+        if (!near) continue;
+        let lane = 9;
+        for (const q of o.players) { const s2 = segDist(q.x, q.y, car.x, car.y, x, y); if (s2.t > .1 && s2.t < .95) lane = Math.min(lane, s2.d); }
+        if (lane < 1) continue;
+        const sc = Math.min(od, 8) / 8 + (f - pf) / 20 + Math.min(lane, 3) / 6 - Math.abs(y - 11) / 40;
+        if (sc > bs) { bs = sc; best = [x, y]; }
+      }
+    }
+    return best;
   }
   startRun(p, k, x, y, extra) {
     x = U.clamp(x, 1, 43); y = U.clamp(y, 1.2, 20.8);
@@ -1152,7 +1184,8 @@ class Match {
     for (const y of [ay, 11, 8, 14, 5.5, 16.5]) {
       let od = 9;
       for (const q of o.players) od = Math.min(od, U.dist(x, y, q.x, q.y));
-      let sc = Math.min(od, 4) / 4 - Math.abs(y - 11) / 11 * 0.3 - Math.abs(y - p.y) / 20;
+      // 가운데를 조금 선호하되, 공 반대쪽에 서서 수비를 좌우로 벌림
+      let sc = Math.min(od, 4) / 4 - Math.abs(y - 11) / 11 * 0.2 + Math.min(Math.abs(y - this.ball.y), 9) / 9 * 0.25 - Math.abs(y - p.y) / 20;
       if (car) {
         let lane = 9;
         for (const q of o.players) { const s2 = segDist(q.x, q.y, car.x, car.y, x, y); if (s2.t > .1 && s2.t < .95) lane = Math.min(lane, s2.d); }
@@ -1166,7 +1199,7 @@ class Match {
   // 반대편: 스타일 폭(mv.wide)만큼 터치라인 쪽으로 벌려 방향 전환 패스를 기다림
   weakPos(p, ax, ay) {
     const t = p.t, b = this.ball, M = STYLES[t.style].mv, bf = this.fx(t, b.x);
-    const y = U.lerp(ay, b.y < 11 ? 19.4 : 2.6, M.wide);
+    const y = U.lerp(ay, b.y < 11 ? 19.4 : 2.6, Math.min(1, M.wide + 0.35)); // 스타일 차이는 유지하고 전체적으로 한 단계 넓게
     const f = U.clamp(U.lerp(this.fx(t, ax), bf + 2, 0.5), 6, 38);
     return this.findSpace(p, this.wx(t, f), y, 0.5);
   }
@@ -1216,13 +1249,13 @@ class Match {
     }
     p.tx = U.clamp(tx, 0.3, 43.7); p.ty = U.clamp(ty, 0.3, 21.7); p.spr = false;
   }
-  // 자기 자리 주변 17곳 중 상대와 멀고, 공 가진 동료와 패스 길이 열리고, 앞으로 나아가고, 동료와 안 겹치는(한 줄로 안 서는) 곳
+  // 자기 자리 주변 25곳(3·5.5·8m 고리) 중 상대와 멀고, 공 가진 동료와 패스 길이 열리고, 앞으로 나아가고, 동료와 안 겹치는(한 줄로 안 서는) 곳
   findSpace(p, bx, by, rk) {
     const t = p.t, o = this.other(t), b = this.ball, c = t.car || (b.owner && b.owner.t === t ? b.owner : null);
     rk = rk || 1;
     if (!this.spOff) {
       this.spOff = [[0, 0]];
-      for (const r of [3, 5.5]) for (let k = 0; k < 8; k++) this.spOff.push([Math.cos(k * Math.PI / 4) * r, Math.sin(k * Math.PI / 4) * r]);
+      for (const r of [3, 5.5, 8]) for (let k = 0; k < 8; k++) this.spOff.push([Math.cos(k * Math.PI / 4 + (r === 8 ? Math.PI / 8 : 0)) * r, Math.sin(k * Math.PI / 4 + (r === 8 ? Math.PI / 8 : 0)) * r]);
     }
     let best = 0, bs = -1e9;
     this.spOff.forEach(([dx, dy], k) => {
@@ -1246,8 +1279,8 @@ class Match {
         }
       }
       sc += (this.fx(t, x) - this.fx(t, bx)) / 10 * (p.smart === false ? 0.25 : 0.35);
-      for (const q of t.players) { if (q === p || q.isGK || q === c) continue; if (U.dist(x, y, q.x, q.y) < 3.5) sc -= 0.45; }
-      sc -= Math.hypot(dx, dy) * rk / 15;
+      for (const q of t.players) { if (q === p || q.isGK || q === c) continue; if (U.dist(x, y, q.x, q.y) < 5) sc -= 0.45; }
+      sc -= Math.hypot(dx, dy) * rk / 18;
       if (k === p.spo) sc += 0.12;
       if (sc > bs) { bs = sc; best = k; }
     });
