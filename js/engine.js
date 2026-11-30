@@ -6,6 +6,7 @@ const SHOT_FULL = 1 / 1.2; // (승부차기 외에는 안 씀)
 const PASS_MUL = 1.44; // 패스 공 속도 배율 (처음 대비 1.2×1.2)
 const SHOT_MUL = 1.4; // 슛 공 속도 배율
 const GK_ADJ = 0.185; // 5:5 개편: 경기당 3~4골 목표로 키퍼 보정 (넓게 쓰기·빈 공간 침투 넣으면서 0.14 → 0.185, 경기당 골 유지)
+const NO_REST = Object.freeze([]); // 잔류 수비 없음 (공용 빈 배열)
 const ONE_BASE = 0.32; // 1:1이면 특성 없어도 키퍼 선방 확률을 이만큼 깎음
 const AUTO_TK_DEF = 80; // 이 수비 능력치 이상이면 직접 조작 중에도 자동 태클
 const USER_PASS_ERR = 0.7; // 직접 플레이 내 패스 방향 오차 배율
@@ -160,6 +161,8 @@ class Match {
   // 해결사: 후반 마지막 45초에 지거나 비기고 있을 때
   clutch(t) { return this.half === 2 && this.clock <= 45 && this.score[t.i] <= this.score[1 - t.i]; }
   stat(p, k) {
+    if (p._clutch == null) p._clutch = p.tr.has('해결사') || p.tr.has('승부사');
+    if (!p._clutch) return p.s[k];
     let v = p.s[k];
     if ((k === 'sho' || k === 'drb' || k === 'pas') && p.tr.has('해결사') && this.clutch(p.t)) v += 6;
     if (k !== 'sta' && p.tr.has('승부사') && this.half === 2 && this.losing(p.t)) v += 3;
@@ -290,11 +293,14 @@ class Match {
   restN(t) { return t.order === 'attack' ? 0 : t.order === 'drop' ? 2 : 1; }
   attRoles(t) {
     const b = this.ball;
-    t.supporter = null; t.rest = []; t.spear = null; t.weak = null; t.car = null; t.top = null;
     const ph = t.ph === 'loose' ? t.lastPh : t.ph;
+    const car = ph !== 'att' ? null : b.owner && b.owner.t === t ? b.owner : (!b.owner && b.target && b.target.t === t ? b.target : null);
+    // 역할은 공 가진 선수·공수 상태가 바뀔 때나 0.15초마다만 다시 계산 (매 프레임 새로 계산하면 휴대폰에서 메모리 정리가 잦아져 끊김)
+    if (t.rest && car === t.car && ph === t.rolePh && this.time < (t.roleT || 0)) return;
+    t.rolePh = ph; t.roleT = this.time + 0.15;
+    t.supporter = null; t.rest = NO_REST; t.spear = null; t.weak = null; t.car = null; t.top = null;
     if (ph !== 'att') return;
     this.assignAnchors(t);
-    const car = b.owner && b.owner.t === t ? b.owner : (!b.owner && b.target && b.target.t === t ? b.target : null);
     t.car = car;
     if (!car) return;
     const others = t.players.filter((p) => !p.isGK && p !== car && p.state === 'ok');
@@ -1258,9 +1264,12 @@ class Match {
       for (const r of [3, 5.5, 8]) for (let k = 0; k < 8; k++) this.spOff.push([Math.cos(k * Math.PI / 4 + (r === 8 ? Math.PI / 8 : 0)) * r, Math.sin(k * Math.PI / 4 + (r === 8 ? Math.PI / 8 : 0)) * r]);
     }
     let best = 0, bs = -1e9;
-    this.spOff.forEach(([dx, dy], k) => {
+    const mates = [];
+    for (const q of t.players) if (q !== p && !q.isGK && q !== c) mates.push([q.x, q.y, c ? Math.atan2(q.y - c.y, q.x - c.x) : 0, c ? U.dist(c.x, c.y, q.x, q.y) : 0]);
+    for (let k = 0; k < this.spOff.length; k++) {
+      const dx = this.spOff[k][0], dy = this.spOff[k][1];
       const x = bx + dx * rk, y = by + dy * rk;
-      if (x < 1.5 || x > 42.5 || y < 1.2 || y > 20.8) return;
+      if (x < 1.5 || x > 42.5 || y < 1.2 || y > 20.8) continue;
       let od = 9;
       for (const q of o.players) od = Math.min(od, U.dist(x, y, q.x, q.y));
       let sc = Math.min(od, 5) / 5;
@@ -1272,18 +1281,15 @@ class Match {
         if (dc < 4) sc -= 0.4; else if (dc > 20) sc -= (dc - 20) / 10;
         if (p.smart !== false) {
           const ac = Math.atan2(y - c.y, x - c.x);
-          for (const q of t.players) {
-            if (q === p || q === c || q.isGK) continue;
-            if (Math.abs(U.angDiff(ac, Math.atan2(q.y - c.y, q.x - c.x))) < 0.45 && U.dist(c.x, c.y, q.x, q.y) < dc + 3) sc -= 0.3;
-          }
+          for (const m of mates) if (Math.abs(U.angDiff(ac, m[2])) < 0.45 && m[3] < dc + 3) sc -= 0.3;
         }
       }
       sc += (this.fx(t, x) - this.fx(t, bx)) / 10 * (p.smart === false ? 0.25 : 0.35);
-      for (const q of t.players) { if (q === p || q.isGK || q === c) continue; if (U.dist(x, y, q.x, q.y) < 5) sc -= 0.45; }
+      for (const m of mates) if (U.dist(x, y, m[0], m[1]) < 5) sc -= 0.45;
       sc -= Math.hypot(dx, dy) * rk / 18;
       if (k === p.spo) sc += 0.12;
       if (sc > bs) { bs = sc; best = k; }
-    });
+    }
     p.spo = best;
     return [bx + this.spOff[best][0] * rk, by + this.spOff[best][1] * rk];
   }
@@ -1310,8 +1316,10 @@ class Match {
     const pr = this.pressure(c), pk = U.clamp((3.5 - pr) / 2.5, 0, 1);
     const R = U.clamp(3.6 + pr * 1.15, 4.5, 8.5) * M.sup, pref = U.lerp(40, 115, pk);
     let best = [p.x, p.y], bs = -1e9, ba = null;
-    for (let off = -150; off <= 150; off += 15) {
-      for (const rr of [0.85, 1, 1.18]) {
+    const mates = [];
+    for (const q of t.players) if (q !== p && q !== c && !q.isGK) mates.push([q.x, q.y, Math.atan2(q.y - c.y, q.x - c.x)]);
+    for (let off = -150; off <= 150; off += 20) {
+      for (const rr of [0.9, 1.12]) {
         const a = base + off * Math.PI / 180, x = c.x + Math.cos(a) * R * rr, y = c.y + Math.sin(a) * R * rr;
         if (x < 1 || x > 43 || y < 1 || y > 21) continue;
         let od = 9, lane = 9;
@@ -1321,13 +1329,12 @@ class Match {
         }
         let sc = Math.min(od, 5) / 5 * 0.8 + U.clamp((lane - 0.4) / 1.8, 0, 1) * 1.3 - Math.abs(Math.abs(off) - pref) / 90 * 0.5
           + (this.fx(t, x) - this.fx(t, c.x)) / 10 * 0.15 * (1 - pk) - U.dist(p.x, p.y, x, y) / 20;
-        const ac = Math.atan2(y - c.y, x - c.x);
-        for (const q of t.players) {
-          if (q === p || q === c || q.isGK) continue;
-          if (U.dist(x, y, q.x, q.y) < 4) sc -= 0.4;
-          else if (Math.abs(U.angDiff(ac, Math.atan2(q.y - c.y, q.x - c.x))) < 0.5) sc -= 0.3;
+        const ac = a; // 공 가진 선수 기준 각도 = 후보 방향 그대로
+        for (const m of mates) {
+          if (U.dist(x, y, m[0], m[1]) < 4) sc -= 0.4;
+          else if (Math.abs(U.angDiff(ac, m[2])) < 0.5) sc -= 0.3;
         }
-        if (p.supA != null && Math.abs(off - p.supA) <= 15) sc += 0.08;
+        if (p.supA != null && Math.abs(off - p.supA) <= 20) sc += 0.08;
         if (sc > bs) { bs = sc; best = [x, y]; ba = off; }
       }
     }
