@@ -180,7 +180,7 @@ const App = {
         <div class="l">
           <div class="ttl-s">2026 국가대항전</div>
           <div class="ttl disp">5:5 풋살</div>
-          <div class="sub">17개국 실제 대표팀 · 한 판 4분 아케이드</div>
+          <div class="sub">${TEAM_ORDER.length}개국 실제 대표팀 · 한 판 4분 아케이드</div>
           <div class="cup">${IC.trophy(15)} 우승 기록 ${rec.champs.length}회 · ${st.mode === 'play' ? '직접 플레이' : '감독 모드'}</div>
           <div class="mini"><button class="btn sm" data-a="rec">기록</button><button class="btn sm" data-a="credits">크레딧</button><button class="btn sm" data-a="prac">30초 연습</button><button class="btn sm" data-a="setg">설정</button></div>
         </div>
@@ -241,8 +241,8 @@ const App = {
       if (sel) {
         const T = TEAMS[sel], rank = ranks.indexOf(sel) + 1;
         const two = T.players.filter((r) => r[3].length >= 2).length;
-        const tier = rank <= 4 ? '최상위권' : rank <= 9 ? '상위권' : rank <= 13 ? '중위권' : '하위권';
-        side = `<div style="display:flex;align-items:center;gap:10px">${flag(sel, 64, 48)}<div><div class="disp" style="font-size:20px;line-height:1.1">${T.name}</div><div style="font-size:10px;color:var(--mut2)">17개국 중 ${rank}위 · ${tier}</div></div></div>
+        const nT = TEAM_ORDER.length, tier = rank <= Math.round(nT * 0.24) ? '최상위권' : rank <= Math.round(nT * 0.53) ? '상위권' : rank <= Math.round(nT * 0.76) ? '중위권' : '하위권';
+        side = `<div style="display:flex;align-items:center;gap:10px">${flag(sel, 64, 48)}<div><div class="disp" style="font-size:20px;line-height:1.1">${T.name}</div><div style="font-size:10px;color:var(--mut2)">${TEAM_ORDER.length}개국 중 ${rank}위 · ${tier}</div></div></div>
           <div style="display:flex;gap:16px;align-items:flex-end;font-size:10px;color:var(--mut2)"><div>팀 전력<br><b class="disp" style="font-size:23.5px;color:var(--acc);line-height:1">${T.ovr}</b></div><div>특성 2개 선수<br><b style="font-size:13.5px;color:var(--tx)">${two}명</b></div></div>`;
       } else side = `<div style="height:84px;border:1.5px dashed var(--line2);border-radius:10px"></div>`;
       const lvBlock = `<div class="lbl">난이도</div><div class="seg">${[1, 2, 3, 4, 5, 6, 7].map((l) => `<button data-a="lv" data-v="${l}" class="${st.level === l ? 'on' : ''}">${l}</button>`).join('')}</div><div style="font-size:10px;color:var(--mut)">${st.level} ${LV_NAME[st.level]} · ${st.mode === 'manager' ? '양 팀 AI 수준' : '상대 AI 수준 (우리 팀 동료는 고정)'}</div>`;

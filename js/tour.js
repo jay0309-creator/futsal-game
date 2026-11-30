@@ -1,7 +1,7 @@
 // 토너먼트 진행·시뮬레이션·피로
 'use strict';
 const ROUND_NAMES = ['16강', '8강', '4강', '결승'];
-const TEAM_STYLE = { KOR: '전방압박', MEX: '하프 압박', CAN: '역습형', SUI: '밀집수비', USA: '전방압박', BRA: '측면공격', ARG: '점유형', COL: '측면공격', PAR: '밀집수비', FRA: '역습형', ENG: '하프 압박', ESP: '빠른 원터치', POR: '피보 플레이', BEL: '점유형', NOR: '피보 플레이', MAR: '하프 압박', EGY: '역습형' };
+const TEAM_STYLE = { KOR: '전방압박', MEX: '하프 압박', CAN: '역습형', SUI: '밀집수비', USA: '전방압박', BRA: '측면공격', ARG: '점유형', COL: '측면공격', PAR: '밀집수비', FRA: '역습형', ENG: '하프 압박', ESP: '빠른 원터치', POR: '피보 플레이', BEL: '점유형', NOR: '피보 플레이', MAR: '하프 압박', EGY: '역습형', GER: '점유형', NED: '측면공격', JPN: '전방압박' };
 const STYLE_FORM = {
   '점유형': ['1-2-1', '2-2'], '역습형': ['3-1', '2-1-1'], '전방압박': ['2-2', '1-1-2'], '측면공격': ['1-2-1', '2-2'],
   '밀집수비': ['3-1', '2-1-1'], '피보 플레이': ['2-1-1', '1-2-1'], '하프 압박': ['2-2', '2-1-1'], '빠른 원터치': ['1-2-1', '2-2'],
@@ -22,7 +22,7 @@ function posMismatch(need, field) {
   for (const k of ['DF', 'FW']) { const m = Math.min(rem[k], left.MF); rem[k] -= m; left.MF -= m; mis += m * 0.5; }
   return mis + rem.DF + rem.MF + rem.FW;
 }
-// 능력치별 기준값(17개국 주전급 필드 선수 평균·표준편차) — 스타일마다 핵심 능력치 높낮이가 달라서 표준화
+// 능력치별 기준값(처음 17개국 주전급 필드 선수 평균·표준편차) — 스타일마다 핵심 능력치 높낮이가 달라서 표준화
 let STAT_BASE = null;
 function statBase() {
   if (STAT_BASE) return STAT_BASE;
