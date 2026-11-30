@@ -2,214 +2,15 @@
 'use strict';
 // 골대 252×168px (3:2 비율 유지, 이전보다 크게)
 const PK_N = 3; // 5:5 풋살: 3명씩 차고 동점이면 서든데스
-const PKG = { x0: 296, x1: 548, y0: 58, y1: 226, cx: 422, sx: 422, sy: 316 };
+const PKG = { x0: 296, x1: 548, y0: 58, y1: 226, cx: 422, sx: 372, sy: 351 }; // sx·sy = 페널티 마크 (중계 카메라가 키커 오른쪽 뒤라 공이 골문 중앙보다 왼쪽에 보임)
 const PKW = PKG.x1 - PKG.x0, PKH = PKG.y1 - PKG.y0;
 const OUTLINE = 'rgba(8,14,12,.62)';
-const GK_SC = 1.62, KICK_SC = 1.9; // 그림 단위 → px
 
-function pkGrad(g, x0, y0, x1, y1, base, hi, lo) {
-  const gr = g.createLinearGradient(x0, y0, x1, y1);
-  gr.addColorStop(0, shade(base, hi == null ? 0.2 : hi));
-  gr.addColorStop(1, shade(base, lo == null ? -0.28 : lo));
-  return gr;
-}
+const PK_BG = new Image(); PK_BG.src = 'assets/pk_stadium.webp'; // 야간 스타디움 (골대 위치 = PKG)
 function shortsColor(kit) { return lum(kit) < 0.28 ? '#EDEFF0' : '#1E2433'; }
 function rrPath(g, x, y, w, h, r) { g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
-// 굵기가 변하는 팔다리 (원통 음영)
-function limbG(g, a, b, w1, w2, col) {
-  const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy) || 0.001;
-  let nx = -dy / L, ny = dx / L;
-  const an = Math.atan2(ny, nx);
-  g.beginPath();
-  g.moveTo(a.x + nx * w1 / 2, a.y + ny * w1 / 2);
-  g.lineTo(b.x + nx * w2 / 2, b.y + ny * w2 / 2);
-  g.arc(b.x, b.y, w2 / 2, an, an - Math.PI, true);
-  g.lineTo(a.x - nx * w1 / 2, a.y - ny * w1 / 2);
-  g.arc(a.x, a.y, w1 / 2, an + Math.PI, an, true);
-  g.closePath();
-  if (nx + ny > 0) { nx = -nx; ny = -ny; }
-  const w = Math.max(w1, w2);
-  const gr = g.createLinearGradient(a.x + nx * w / 2, a.y + ny * w / 2, a.x - nx * w / 2, a.y - ny * w / 2);
-  gr.addColorStop(0, shade(col, 0.22)); gr.addColorStop(0.45, col); gr.addColorStop(1, shade(col, -0.32));
-  g.fillStyle = gr; g.fill();
-  g.strokeStyle = OUTLINE; g.lineWidth = 0.85; g.stroke();
-}
 const lp = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
 const P2 = (x, y) => ({ x, y });
-
-// 관절 좌표(골반 원점, 1단위 ≈ 2.6cm)로 선수 그리기. view: 'back'(키커) | 'front'(골키퍼)
-function drawFigure(g, x, y, sc, rot, P, J, view) {
-  const L = U.lookCols(P.look), kit = P.kit, shorts = P.shorts || shortsColor(kit), sock = P.sock || kit, gk = !!P.gk;
-  g.save(); g.translate(x, y); g.rotate(rot || 0); g.scale(sc, sc); g.lineJoin = 'round'; g.lineCap = 'round';
-  // 다리
-  for (const S of ['L', 'R']) {
-    const h = J['hip' + S], k = J['knee' + S], a = J['ank' + S];
-    limbG(g, h, k, 7.4, 5.8, L.skin);
-    limbG(g, k, a, 5.6, 4.0, L.skin);
-    const s0 = lp(k, a, 0.16);
-    limbG(g, s0, a, 6.0, 4.6, sock);
-    const bd = lp(k, a, 0.3); const dx = a.x - k.x, dy = a.y - k.y, LL = Math.hypot(dx, dy) || 1;
-    g.strokeStyle = shade(sock, lum(sock) > 0.6 ? -0.35 : 0.45); g.lineWidth = 1.1;
-    g.beginPath(); g.moveTo(bd.x - dy / LL * 2.9, bd.y + dx / LL * 2.9); g.lineTo(bd.x + dy / LL * 2.9, bd.y - dx / LL * 2.9); g.stroke();
-    // 축구화
-    const lift = J['lift' + S] || 0, side = a.x < 0 ? -1 : 1;
-    g.save(); g.translate(a.x, a.y + 1.6);
-    const bootG = g.createLinearGradient(-4, -3, 4, 3); bootG.addColorStop(0, '#3A3F45'); bootG.addColorStop(1, '#0E1012');
-    g.fillStyle = bootG; g.strokeStyle = OUTLINE; g.lineWidth = 0.8;
-    if (view === 'back') {
-      g.beginPath(); g.ellipse(0, 0, 3.9, lift > 0.3 ? 3.4 : 2.5, 0, 0, Math.PI * 2); g.fill(); g.stroke();
-      if (lift > 0.3) { g.fillStyle = '#2B2F34'; g.beginPath(); g.ellipse(0, 0.4, 3.1, 2.4, 0, 0, Math.PI * 2); g.fill(); g.fillStyle = '#C8F04A'; for (const sx of [-1.4, 1.4]) { g.beginPath(); g.arc(sx, 0.3, 0.6, 0, 7); g.fill(); } }
-      else { g.fillStyle = 'rgba(200,240,74,.9)'; g.fillRect(-2.6, -1.9, 5.2, 0.9); }
-    } else {
-      g.beginPath(); g.ellipse(side * 1.2, 0.2, 4.6, 2.5, side * 0.15, 0, Math.PI * 2); g.fill(); g.stroke();
-      g.fillStyle = 'rgba(255,255,255,.25)'; g.beginPath(); g.ellipse(side * 2.2, -0.6, 1.8, 0.8, 0, 0, Math.PI * 2); g.fill();
-    }
-    g.restore();
-  }
-  // 반바지
-  {
-    const hL = J.hipL, hR = J.hipR, oL = lp(hL, J.kneeL, 0.42), oR = lp(hR, J.kneeR, 0.42);
-    const perp = (h, k, out) => { const dx = k.x - h.x, dy = k.y - h.y, LL = Math.hypot(dx, dy) || 1; let nx = -dy / LL, ny = dx / LL; if (nx * out < 0) { nx = -nx; ny = -ny; } return { nx, ny }; };
-    const pL = perp(hL, J.kneeL, -1), pR = perp(hR, J.kneeR, 1);
-    const cy = (oL.y + oR.y) / 2 - 3;
-    g.beginPath();
-    g.moveTo(-10.8, -5);
-    g.quadraticCurveTo(-12, -1, oL.x + pL.nx * 4.4, oL.y + pL.ny * 4.4);
-    g.lineTo(oL.x - pL.nx * 4.2, oL.y - pL.ny * 4.2);
-    g.quadraticCurveTo(-1, cy + 2, 0, cy);
-    g.quadraticCurveTo(1, cy + 2, oR.x - pR.nx * 4.2, oR.y - pR.ny * 4.2);
-    g.lineTo(oR.x + pR.nx * 4.4, oR.y + pR.ny * 4.4);
-    g.quadraticCurveTo(12, -1, 10.8, -5);
-    g.closePath();
-    g.fillStyle = pkGrad(g, -11, -6, 11, 10, shorts, 0.16, -0.32); g.fill();
-    g.strokeStyle = OUTLINE; g.lineWidth = 0.9; g.stroke();
-    g.strokeStyle = shade(kit, 0.05); g.lineWidth = 1.2;
-    g.beginPath(); g.moveTo(-11, -4); g.lineTo(oL.x + pL.nx * 4, oL.y + pL.ny * 4 - 0.5); g.moveTo(11, -4); g.lineTo(oR.x + pR.nx * 4, oR.y + pR.ny * 4 - 0.5); g.stroke();
-  }
-  // 상의
-  const torso = () => {
-    g.beginPath();
-    g.moveTo(-4.6, -24.8); g.quadraticCurveTo(-10.2, -24.8, -12.6, -20.6);
-    g.quadraticCurveTo(-13, -12, -10.9, -3.4); g.quadraticCurveTo(0, -1.8, 10.9, -3.4);
-    g.quadraticCurveTo(13, -12, 12.6, -20.6); g.quadraticCurveTo(10.2, -24.8, 4.6, -24.8);
-    g.closePath();
-  };
-  torso();
-  g.fillStyle = pkGrad(g, -13, -25, 13, -2, kit, 0.24, -0.3); g.fill();
-  g.save(); torso(); g.clip();
-  g.fillStyle = 'rgba(0,0,0,.14)'; g.fillRect(6.5, -26, 8, 26);
-  g.fillStyle = 'rgba(255,255,255,.08)'; g.fillRect(-13, -26, 5, 26);
-  if (gk) { g.fillStyle = 'rgba(255,255,255,.16)'; g.fillRect(-13, -15.5, 26, 2.4); g.fillStyle = 'rgba(0,0,0,.12)'; g.fillRect(-13, -13.1, 26, 1.2); }
-  g.restore();
-  torso(); g.strokeStyle = OUTLINE; g.lineWidth = 1; g.stroke();
-  if (view === 'back') {
-    g.strokeStyle = 'rgba(0,0,0,.16)'; g.lineWidth = 0.7; g.beginPath(); g.moveTo(0, -22.5); g.lineTo(0, -4); g.stroke();
-    g.fillStyle = shade(kit, -0.4); g.beginPath(); g.ellipse(0, -24.4, 5, 1.5, 0, Math.PI, 0); g.fill();
-    if (P.num) {
-      g.font = '11px "Black Han Sans", "Noto Sans KR", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.lineWidth = 1.2; g.strokeStyle = lum(kit) > 0.6 ? 'rgba(255,255,255,.6)' : 'rgba(0,0,0,.35)'; g.strokeText(String(P.num), 0, -12.5);
-      g.fillStyle = lum(kit) > 0.6 ? '#1C2433' : '#FFFFFF'; g.fillText(String(P.num), 0, -12.5);
-    }
-  } else {
-    g.fillStyle = shade(kit, -0.4); g.beginPath(); g.moveTo(-4.4, -24.8); g.quadraticCurveTo(0, -20.2, 4.4, -24.8); g.closePath(); g.fill();
-    g.fillStyle = 'rgba(255,255,255,.7)'; g.beginPath(); rrPath(g, -8.6, -19.6, 3.2, 3.6, 0.8); g.fill();
-  }
-  // 팔
-  for (const S of ['L', 'R']) {
-    const sh = J['sh' + S], el = J['el' + S], wr = J['wr' + S];
-    if (gk) {
-      limbG(g, sh, el, 6.4, 5.4, kit);
-      limbG(g, el, wr, 5.4, 4.6, kit);
-      g.fillStyle = 'rgba(0,0,0,.2)'; g.beginPath(); g.arc(el.x, el.y, 2.2, 0, 7); g.fill();
-      const dx = wr.x - el.x, dy = wr.y - el.y, LL = Math.hypot(dx, dy) || 1, ux = dx / LL, uy = dy / LL;
-      const tip = P2(wr.x + ux * 5, wr.y + uy * 5);
-      limbG(g, wr, tip, 6.2, 7.4, '#F2F5F3');
-      g.strokeStyle = '#C8F04A'; g.lineWidth = 1.5;
-      g.beginPath(); g.moveTo(wr.x - uy * 3, wr.y + ux * 3); g.lineTo(wr.x + uy * 3, wr.y - ux * 3); g.stroke();
-      g.strokeStyle = 'rgba(0,0,0,.25)'; g.lineWidth = 0.6;
-      for (const f of [-1.6, 0, 1.6]) { g.beginPath(); g.moveTo(tip.x - uy * f - ux * 2.4, tip.y + ux * f - uy * 2.4); g.lineTo(tip.x - uy * f + ux * 1.8, tip.y + ux * f + uy * 1.8); g.stroke(); }
-    } else {
-      limbG(g, sh, el, 5.4, 4.6, L.skin);
-      limbG(g, el, wr, 4.5, 3.6, L.skin);
-      limbG(g, sh, lp(sh, el, 0.62), 7, 6.2, kit);
-      g.fillStyle = L.skin; g.strokeStyle = OUTLINE; g.lineWidth = 0.8;
-      const dx = wr.x - el.x, dy = wr.y - el.y, LL = Math.hypot(dx, dy) || 1;
-      g.beginPath(); g.arc(wr.x + dx / LL * 1.6, wr.y + dy / LL * 1.6, 2.3, 0, 7); g.fill(); g.stroke();
-    }
-  }
-  // 목·머리
-  limbG(g, P2(0, -23), P2(0, -28.5), 6.4, 6, L.skin);
-  const hy = -33.6;
-  g.fillStyle = L.skin; g.strokeStyle = OUTLINE; g.lineWidth = 0.8;
-  for (const sd of [-1, 1]) { g.beginPath(); g.ellipse(sd * 7.2, hy + 0.6, 1.6, 2.4, 0, 0, Math.PI * 2); g.fill(); g.stroke(); }
-  if (view === 'back') {
-    g.fillStyle = pkGrad(g, -7, hy - 8, 7, hy + 6, L.hair, 0.2, -0.28);
-    g.beginPath(); g.arc(0, hy, 7.4, 0, Math.PI * 2); g.fill(); g.stroke();
-    g.fillStyle = L.skin; g.beginPath(); g.moveTo(-4.6, hy + 5.6); g.quadraticCurveTo(0, hy + 3.4, 4.6, hy + 5.6); g.quadraticCurveTo(0, hy + 8, -4.6, hy + 5.6); g.fill();
-    g.strokeStyle = 'rgba(255,255,255,.22)'; g.lineWidth = 1.1; g.beginPath(); g.arc(-1.4, hy - 1.4, 4.6, Math.PI * 1.1, Math.PI * 1.55); g.stroke();
-    g.strokeStyle = 'rgba(0,0,0,.18)'; g.lineWidth = 0.6;
-    for (const k of [-3, 0, 3]) { g.beginPath(); g.moveTo(k, hy - 6.5); g.quadraticCurveTo(k * 1.3, hy, k * 0.9, hy + 4); g.stroke(); }
-  } else {
-    g.fillStyle = pkGrad(g, -7, hy - 7, 7, hy + 7, L.skin, 0.14, -0.2);
-    g.beginPath(); g.arc(0, hy, 7.3, 0, Math.PI * 2); g.fill(); g.stroke();
-    g.fillStyle = pkGrad(g, -7, hy - 9, 7, hy - 1, L.hair, 0.16, -0.24);
-    g.beginPath(); g.moveTo(-7.4, hy + 0.6); g.quadraticCurveTo(-8.2, hy - 9.2, 0, hy - 8.6); g.quadraticCurveTo(8.2, hy - 9.2, 7.4, hy + 0.6);
-    g.quadraticCurveTo(6.2, hy - 3.6, 2, hy - 4.2); g.quadraticCurveTo(-3, hy - 3.2, -6.2, hy - 3.6); g.quadraticCurveTo(-7.2, hy - 1.6, -7.4, hy + 0.6); g.closePath(); g.fill(); g.stroke();
-    g.fillStyle = '#FFFFFF'; for (const sd of [-1, 1]) { g.beginPath(); g.ellipse(sd * 2.7, hy + 0.5, 1.35, 0.95, 0, 0, Math.PI * 2); g.fill(); }
-    g.fillStyle = '#1A1A1A'; for (const sd of [-1, 1]) { g.beginPath(); g.arc(sd * 2.7, hy + 0.6, 0.72, 0, Math.PI * 2); g.fill(); }
-    g.strokeStyle = shade(L.hair, -0.2); g.lineWidth = 0.75;
-    g.beginPath(); g.moveTo(-4.2, hy - 1.6); g.quadraticCurveTo(-2.7, hy - 2.4, -1.3, hy - 1.7); g.moveTo(4.2, hy - 1.6); g.quadraticCurveTo(2.7, hy - 2.4, 1.3, hy - 1.7); g.stroke();
-    g.fillStyle = 'rgba(0,0,0,.14)'; g.beginPath(); g.ellipse(0.5, hy + 2.8, 1, 0.8, 0, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = 'rgba(90,40,30,.7)'; g.lineWidth = 0.7; g.beginPath(); g.moveTo(-1.7, hy + 4.7); g.quadraticCurveTo(0, hy + (P.mouth || 5.4), 1.7, hy + 4.7); g.stroke();
-  }
-  g.restore();
-}
-// 키커 관절 (뒤에서 본 모습, 화면 왼쪽 = 선수 왼쪽)
-function kickerJ(run, ra, kick, foot) {
-  const ks = foot === 'L' ? -1 : 1, J = {};
-  for (const s of [-1, 1]) {
-    const S = s < 0 ? 'L' : 'R';
-    let knee = P2(s * 5.6, 13), ank = P2(s * 5.8, 26), lift = 0;
-    if (ra > 0) {
-      const sw = Math.sin(run + (s < 0 ? 0 : Math.PI)), back = Math.max(0, sw) * ra, fwd = Math.max(0, -sw) * ra;
-      knee = P2(s * 5.6, 13 - back * 2 - fwd * 3); ank = P2(s * (5.8 - fwd * 0.8), 26 - back * 10 - fwd * 5); lift = back;
-    }
-    if (kick > 0) {
-      if (s === ks) {
-        if (kick < 0.4) { const b = kick / 0.4; knee = P2(s * 6, 13 - b); ank = P2(s * 6.4, 26 - b * 13); lift = b; }
-        else { const f = Math.min(1, (kick - 0.4) / 0.35); knee = P2(s * (6 - f * 2), 12 - f * 5); ank = P2(s * (6.4 - f * 4.5), 13 - f * 10); lift = 1 - f * 0.5; }
-      } else { knee = P2(s * 7.6, 13); ank = P2(s * 8.4, 26); lift = 0; }
-    }
-    J['hip' + S] = P2(s * 5.2, 0); J['knee' + S] = knee; J['ank' + S] = ank; J['lift' + S] = lift;
-    const asw = ra * Math.sin(run + (s < 0 ? Math.PI : 0));
-    let el = P2(s * 13.8, -11 + asw * 2.5), wr = P2(s * 14.6, -2 + asw * 4);
-    if (kick > 0) { if (s !== ks) { el = P2(s * 17, -17); wr = P2(s * 22, -13); } else { el = P2(s * 15, -9); wr = P2(s * 13.5, 0); } }
-    J['sh' + S] = P2(s * 11.8, -21.5); J['el' + S] = el; J['wr' + S] = wr;
-  }
-  return J;
-}
-// 골키퍼 관절 (앞에서 본 모습). mode: ready | side | up | low, e: 준비자세→동작 0~1
-function keeperJ(mode, e, side) {
-  const R = {
-    hipL: P2(-5.5, 0), hipR: P2(5.5, 0), kneeL: P2(-9, 11), kneeR: P2(9, 11), ankL: P2(-10.5, 22), ankR: P2(10.5, 22),
-    shL: P2(-11.8, -21.5), shR: P2(11.8, -21.5), elL: P2(-17, -12), elR: P2(17, -12), wrL: P2(-20.5, -4), wrR: P2(20.5, -4),
-  };
-  if (mode === 'ready' || e <= 0) return R;
-  let T;
-  if (mode === 'side') {
-    const lead = side > 0 ? 'R' : 'L', trail = side > 0 ? 'L' : 'R';
-    T = { hipL: P2(-4.6, 0), hipR: P2(4.6, 0), shL: P2(-11, -21.5), shR: P2(11, -21.5), elL: P2(-7.5, -37), elR: P2(7.5, -37), wrL: P2(-5.5, -50), wrR: P2(5.5, -50) };
-    T['knee' + lead] = P2(side * 5, 13); T['ank' + lead] = P2(side * 5.4, 26);
-    T['knee' + trail] = P2(-side * 6.5, 11.5); T['ank' + trail] = P2(-side * 11, 21);
-  } else if (mode === 'up') {
-    T = { hipL: P2(-4.8, 0), hipR: P2(4.8, 0), kneeL: P2(-4.4, 13), kneeR: P2(4.4, 13), ankL: P2(-4.8, 25), ankR: P2(4.8, 25), shL: P2(-11, -21.5), shR: P2(11, -21.5), elL: P2(-8.5, -37), elR: P2(8.5, -37), wrL: P2(-6.5, -51), wrR: P2(6.5, -51) };
-  } else {
-    T = { hipL: P2(-5.8, 0), hipR: P2(5.8, 0), kneeL: P2(-12.5, 9), kneeR: P2(12.5, 9), ankL: P2(-18, 19), ankR: P2(18, 19), shL: P2(-11.8, -21), shR: P2(11.8, -21), elL: P2(-17, -8), elR: P2(17, -8), wrL: P2(-20, 2), wrR: P2(20, 2) };
-  }
-  const J = {};
-  for (const k of Object.keys(R)) J[k] = lp(R[k], T[k], e);
-  return J;
-}
 function drawPkBall(g, x, y, r, rot) {
   g.save(); g.translate(x, y);
   const gr = g.createRadialGradient(-r * .35, -r * .4, r * .1, 0, 0, r);
@@ -378,7 +179,10 @@ class Shootout {
     const nat = this.natural(info);
     this.anim = { t: 0, u, v, pw, gz, res, out, flight: 0.5 - pw * 0.18, foot: info.foot === 'L' ? 'L' : 'R', from: info.foot === 'L' ? 1 : -1, nat };
     this.anim.end = 0.55 + this.anim.flight + 1.5;
-    this.planKeeper();
+    // 키커 동작 + 결과에 맞춘 키퍼 다이빙 (선방이면 장갑이 공에, 아니면 공이 몸을 비켜감)
+    const A = this.anim, R1 = 8.2;
+    A.kKeys = PKF.kickerKeys(PKG.sx, PKG.sy - 11, info.foot === 'L' ? -1 : 1);
+    A.gk = PKF.planKeeper(res, 0.55 + A.flight, { tx: this.gx(u), ty: this.gy(v) - R1 * 0.3, R: R1, x0: PKG.x0, x1: PKG.x1, y0: PKG.y0, y1: PKG.y1 }, gz);
     this.phase = 'anim'; this.t = 0;
     this.resolved = false;
   }
@@ -401,6 +205,8 @@ class Shootout {
   buildBg() {
     const c = document.createElement('canvas'); c.width = Math.round(844 * this.k); c.height = Math.round(390 * this.k);
     const g = c.getContext('2d'); g.setTransform(this.k, 0, 0, this.k, 0, 0);
+    this.bgReal = !!(PK_BG.complete && PK_BG.naturalWidth);
+    if (this.bgReal) { g.drawImage(PK_BG, 0, 0, 844, 390); this.bg = c; return; }
     let gr = g.createLinearGradient(0, 0, 0, 180); gr.addColorStop(0, '#0A120F'); gr.addColorStop(1, '#16271F');
     g.fillStyle = gr; g.fillRect(0, 0, 844, 180);
     const T = this.o.teams, cols = ['#3A4E44', '#5A6E64', '#7B8C84', T[0].kit, T[1].kit, '#F2F5F3', '#2A3B33'];
@@ -460,97 +266,18 @@ class Shootout {
   }
   gx(u) { return PKG.cx + u * PKW / 2; }
   gy(v) { return PKG.y1 - v * PKH; }
-  // 골키퍼 위치·자세 (날아가서 막는 동작 포함)
+  // 골키퍼·키커 자세 (관절 키프레임)
   keeperPose(now) {
     const A = this.anim;
-    if (!A) {
-      const base = { x: PKG.cx, y: PKG.y1 - 25 * GK_SC }, sway = this.phase === 'intro' ? 0 : Math.sin(now / 260) * 4;
-      return { x: base.x + sway, y: base.y + Math.abs(Math.sin(now / 130)) * 0.8, rot: 0, J: keeperJ('ready', 0), air: 0, streak: 0 };
-    }
-    return this.gkPose(A, A.t);
+    return A && A.gk ? PKF.poseAt(A.gk.keys, A.t) : PKF.keeperIdle(now, this.phase !== 'intro');
   }
-  // 시각 t의 다이빙 자세. A.gzA = 날아가는 구역, A.reach = 뻗는 정도, A.off = 다 뻗었을 때 몸 위치 보정(px), A.late = 늦게 반응(초)
-  gkPose(A, t) {
-    t -= A.late || 0;
-    const base = { x: PKG.cx, y: PKG.y1 - 25 * GK_SC }, z = A.gzA || A.gz, sr = A.reach == null ? 1 : A.reach;
-    const k = U.clamp((t - 0.5) / 0.42, 0, 1), e = 1 - Math.pow(1 - k, 2.2), es = e * sr;
-    const ox = (A.off ? A.off.x : 0) * e, oy = (A.off ? A.off.y : 0) * e;
-    const dip = t > 0.42 && t < 0.52 ? Math.sin((t - 0.42) / 0.1 * Math.PI) * 3 : 0;
-    const c = z.c - 1, top = z.r === 0;
-    if (c !== 0) {
-      const ty = top ? PKG.y1 - PKH * 0.6 : PKG.y1 - 13 * GK_SC;
-      let x = base.x + c * PKW * 0.17 * es + ox, y = U.lerp(base.y, ty, e) - Math.sin(Math.PI * k) * (top ? 12 : 5) + dip + oy;
-      let rot = c * (top ? 1.2 : 1.48) * es;
-      const f = U.clamp((t - 0.94) / 0.3, 0, 1);
-      if (f > 0) { y = U.lerp(y, PKG.y1 - 9 * GK_SC, f * f); rot = c * U.lerp((top ? 1.2 : 1.48) * sr, 1.56, f); }
-      return { x, y, rot, J: keeperJ('side', es, c), air: (base.y - y) / 40 + 0.4 * e, streak: k > 0.1 && k < 1 ? c : 0 };
-    }
-    if (top) {
-      const up = Math.sin(Math.min(1, k) * Math.PI * 0.5) * 30 * sr - U.clamp((t - 0.95) / 0.3, 0, 1) * 30 * sr;
-      return { x: base.x + ox, y: base.y - up + dip + oy, rot: 0, J: keeperJ('up', es), air: up / 30, streak: 0 };
-    }
-    return { x: base.x + ox, y: base.y + 6 * e + dip + oy, rot: 0, J: keeperJ('low', es), air: 0, streak: 0 };
-  }
-  // 골키퍼 몸을 캡슐(선분+반지름) 목록으로 — 공이 닿는지 판단용
-  gkCaps(pose) {
-    const { x, y, rot, J } = pose, cs = Math.cos(rot), sn = Math.sin(rot);
-    const T = (q) => ({ x: x + (q.x * cs - q.y * sn) * GK_SC, y: y + (q.x * sn + q.y * cs) * GK_SC });
-    const cap = (a, b, r) => [T(a), T(b), r * GK_SC];
-    const out = [cap(P2(0, -3), P2(0, -21), 11), cap(P2(0, -33.6), P2(0, -33.6), 7.4)];
-    for (const S of ['L', 'R']) {
-      const el = J['el' + S], wr = J['wr' + S], dx = wr.x - el.x, dy = wr.y - el.y, L = Math.hypot(dx, dy) || 1;
-      out.push(cap(J['sh' + S], el, 2.8), cap(el, wr, 2.7), cap(wr, P2(wr.x + dx / L * 5, wr.y + dy / L * 5), 3.7));
-      const an = J['ank' + S];
-      out.push(cap(J['hip' + S], J['knee' + S], 4.2), cap(J['knee' + S], an, 3), cap(an, P2(an.x, an.y + 1.6), 4));
-    }
-    return out;
-  }
-  // 점(공 중심)과 몸 표면 사이 거리 (음수 = 겹침) + 가장 가까운 몸 위 점
-  gkGap(pose, px, py) {
-    let best = { d: 1e9, qx: px, qy: py };
-    for (const [a, b, r] of this.gkCaps(pose)) {
-      const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy;
-      const tt = L2 ? U.clamp(((px - a.x) * dx + (py - a.y) * dy) / L2, 0, 1) : 0;
-      const qx = a.x + dx * tt, qy = a.y + dy * tt, d = Math.hypot(px - qx, py - qy) - r;
-      if (d < best.d) best = { d, qx, qy };
-    }
-    return best;
-  }
-  // 결과에 맞는 다이빙: 선방이면 공이 장갑·몸에 닿게, 골·골대·빗나감이면 공이 몸을 비켜가게
-  planKeeper() {
-    const A = this.anim, tc = 0.55 + A.flight, R = 8.2;
-    const tx = this.gx(A.u), ty = this.gy(A.v) - R * 0.3;
-    const gap = () => this.gkGap(this.gkPose(A, tc), tx, ty);
-    A.gzA = A.gz; A.reach = 1; A.off = { x: 0, y: 0 }; A.late = 0;
-    if (A.res === 'save') {
-      const fit = (z) => {
-        A.gzA = z; A.off = { x: 0, y: 0 };
-        const g = gap(), need = g.d + R * 0.4; // 공이 장갑에 살짝 겹칠 만큼
-        if (need > 0) { const dx = tx - g.qx, dy = ty - g.qy, L = Math.hypot(dx, dy) || 1; A.off = { x: dx / L * need, y: dy / L * need }; }
-        return Math.max(0, need);
-      };
-      const n1 = fit(A.gz);
-      if (n1 > (this.userKeeping() ? 60 : 28)) { // 고른 쪽에서 너무 멀면 공 쪽으로 반응해서 막는 모습 (직접 고른 구역은 웬만하면 유지)
-        const keep = { z: A.gzA, off: A.off };
-        const n2 = fit({ c: this.gx(A.u) < PKG.cx - PKW / 6 ? 0 : this.gx(A.u) > PKG.cx + PKW / 6 ? 2 : 1, r: A.v > 0.5 ? 0 : 1 });
-        if (n2 >= n1) { A.gzA = keep.z; A.off = keep.off; }
-      }
-      return;
-    }
-    const need = R + 7;
-    if (gap().d >= need) return;
-    let best = null;
-    for (const lt of [0, 0.08, 0.16]) for (const sr of [1, 0.85, 0.7, 0.55]) for (const oy of [0, 10, -10, 20, -20, 30, -30]) for (const ox of [0, 10, -10, 20, -20]) {
-      A.late = lt; A.reach = sr; A.off = { x: ox, y: oy };
-      if (this.gkPose(A, tc).y > PKG.y1 - 9 * GK_SC + 2) continue; // 땅 밑으로 꺼지지 않게
-      const d = gap().d, cost = lt * 120 + (1 - sr) * 60 + Math.abs(oy) + Math.abs(ox) * 1.3;
-      const sc = d >= need ? cost : 1000 - d;
-      if (!best || sc < best.sc) best = { sc, lt, sr, ox, oy };
-    }
-    A.late = best.lt; A.reach = best.sr; A.off = { x: best.ox, y: best.oy };
+  kickerPose(now, info) {
+    const A = this.anim;
+    if (A && A.kKeys) return PKF.poseAt(A.kKeys, A.t);
+    return PKF.kickerIdle(PKG.sx, PKG.sy - 11, info.foot === 'L' ? -1 : 1, now);
   }
   draw(g, now) {
-    if (!this.bg) this.buildBg();
+    if (!this.bg || (!this.bgReal && PK_BG.complete && PK_BG.naturalWidth)) this.buildBg();
     g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(this.bg, 0, 0);
     g.setTransform(this.k, 0, 0, this.k, 0, 0);
     const info = this.phase === 'intro' || this.phase === 'end' ? null : this.kicker();
@@ -589,14 +316,9 @@ class Shootout {
       bvis = false;
     }
     // 골키퍼
-    const kp = this.keeperPose(now);
-    g.fillStyle = 'rgba(0,0,0,' + (0.3 - Math.min(0.18, kp.air * 0.12)) + ')';
-    g.beginPath(); g.ellipse(kp.x + Math.sin(kp.rot) * 20, PKG.y1 + 1, 17 + Math.abs(Math.sin(kp.rot)) * 14, 3.4, 0, 0, Math.PI * 2); g.fill();
-    if (kp.streak) {
-      g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 2;
-      for (let i = 0; i < 3; i++) { const yy = kp.y - 20 + i * 14; g.beginPath(); g.moveTo(kp.x - kp.streak * (30 + i * 6), yy); g.lineTo(kp.x - kp.streak * (52 + i * 6), yy + 2); g.stroke(); }
-    }
-    drawFigure(g, kp.x, kp.y, GK_SC, kp.rot, { look: gkInfo.look, kit: gT.gkKit, shorts: '#1C1F26', sock: gT.gkKit, gk: true, mouth: A && A.t > 0.5 ? 6.4 : 5.4 }, kp.J, 'front');
+    const tFig = performance.now(); // 사람 그림 시간 재서 느리면 품질 자동으로 낮춤
+    const kp = this.keeperPose(now), Lk = U.lookCols(gkInfo.look);
+    PKF.drawKeeper(g, kp, { kit: gT.gkKit, cuff: '#C8F04A', skin: Lk.skin, hair: Lk.hair }, this.k);
     // 수비 구역 선택
     if (this.phase === 'pick') {
       const cw = PKW / 3, rh = PKH / 2;
@@ -609,25 +331,17 @@ class Shootout {
     }
     if (bvis) { g.fillStyle = 'rgba(0,0,0,.3)'; g.beginPath(); g.ellipse(bx + 2, Math.max(by + br * 0.8, shy), br * 1.05, br * 0.32, 0, 0, Math.PI * 2); g.fill(); }
     const drawBallNow = () => { if (bvis) drawPkBall(g, bx, by, br, brot); };
-    // 키커
+    // 키커 (차기 전엔 공이 발 앞, 찬 뒤엔 날아가는 공이 잘 보이게 공을 위에)
     if (info || A) {
-      const kinfo = info || this.kicker();
-      const from = kinfo.foot === 'L' ? 1 : -1;
-      let kx = sx + from * 44, ky = 384, ksc = KICK_SC, run = 0, ra = 0, kick = 0;
-      if (A) {
-        const r = U.clamp(A.t / 0.55, 0, 1);
-        kx = U.lerp(sx + from * 44, sx + from * 13, r); ky = U.lerp(384, 350, r); ksc = U.lerp(KICK_SC, KICK_SC * 0.93, r);
-        run = A.t * 15; ra = r < 1 ? 1 : 0;
-        const kk = A.t - 0.42;
-        if (kk > 0) kick = kk < 0.14 ? kk / 0.14 * 0.45 : kk < 0.5 ? 0.45 + Math.min(0.55, (kk - 0.14) / 0.2 * 0.55) : Math.max(0, 1 - (kk - 0.5) / 0.3);
-      } else if (this.phase === 'aim' && this.charging) ky = 384 + Math.sin(now / 90) * 0.6;
-      const J = kickerJ(run, ra, kick, kinfo.foot === 'L' ? 'L' : 'R');
-      const py = ky - 29 * ksc - (ra ? Math.abs(Math.sin(run)) * 2 : 0);
-      g.fillStyle = 'rgba(0,0,0,.3)'; g.beginPath(); g.ellipse(kx, ky, 16 * ksc / KICK_SC, 3.6, 0, 0, Math.PI * 2); g.fill();
-      const P = { look: kinfo.look, kit: kT.kit, num: this.n[this.turn] + 1 };
-      if (A && A.t > 0.55) { drawFigure(g, kx, py, ksc, 0, P, J, 'back'); drawBallNow(); }
-      else { drawBallNow(); drawFigure(g, kx, py, ksc, 0, P, J, 'back'); }
+      const kinfo = info || this.kicker(), Lc = U.lookCols(kinfo.look), kp2 = this.kickerPose(now, kinfo);
+      const drawK = () => PKF.drawKicker(g, kp2, { kit: kT.kit, shorts: shortsColor(kT.kit), skin: Lc.skin, hair: Lc.hair }, this.k, { name: kinfo.name, num: this.n[this.turn] + 1 });
+      if (A && A.t > 0.55) { drawK(); drawBallNow(); } else { drawBallNow(); drawK(); }
     } else drawBallNow();
+    {
+      const dt = performance.now() - tFig;
+      this.figT = this.figT == null ? dt : this.figT * 0.9 + dt * 0.1;
+      if (++this.figN > 40 && this.figT > 14 && PKF.q > 0) { PKF.q--; this.figN = 0; this.figT = null; }
+    }
     // 조준점
     if (this.phase === 'aim') {
       const Aw = this.wobbleAmp(info), tt = this.t;
@@ -657,99 +371,122 @@ class Shootout {
       this.o.sfx('kick');
     }
   }
+  // 중계 화면 스타일 HUD: 왼쪽 위 점수판 · 가운데 위 표시 · 오른쪽 위 골키퍼 · 왼쪽 아래 키커 자막 · 오른쪽 세기 게이지
   drawHud(g, now, info) {
-    const T = this.o.teams;
+    const T = this.o.teams, glass = 'rgba(6,10,12,.84)';
+    const pill = (x, y, w, h, r, col) => { g.fillStyle = col || glass; g.beginPath(); rrPath(g, x, y, w, h, r); g.fill(); };
+    g.textBaseline = 'middle';
     // 점수판
-    const W = 236, H = 58;
-    g.fillStyle = 'rgba(15,26,23,.92)'; g.strokeStyle = '#2A3B33'; g.lineWidth = 1;
-    g.beginPath(); rrPath(g, 14, 10, W, H, 12); g.fill(); g.stroke();
+    pill(14, 12, 244, 57, 6);
     for (let i = 0; i < 2; i++) {
-      const y = 25 + i * 26;
+      const y = 26 + i * 29;
+      g.fillStyle = T[i].kit; g.fillRect(14, y - 14 + (i ? 0.5 : 0), 5, 28);
       const fl = GFX.flag(T[i].code);
-      if (fl.complete && fl.naturalWidth) g.drawImage(fl, 24, y - 7.5, 20, 15);
-      g.fillStyle = '#F2F5F3'; g.font = '700 12px "Noto Sans KR", sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle';
-      g.fillText(T[i].name, 50, y);
+      if (fl.complete && fl.naturalWidth) g.drawImage(fl, 27, y - 7, 20, 14);
+      g.fillStyle = '#F2F5F3'; g.font = '700 12px "Noto Sans KR", sans-serif'; g.textAlign = 'left';
+      g.fillText(T[i].name, 54, y + 0.5);
       const ks = this.kicks[i], tot = Math.max(PK_N, ks.length + (this.phase !== 'end' && this.turn === i ? 1 : 0));
       const show = Math.min(tot, 5), start = tot - show;
       for (let j = 0; j < show; j++) {
-        const kidx = start + j, x = 128 + j * 17, val = ks[kidx];
-        g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2);
-        if (val === true) { g.fillStyle = '#C8F04A'; g.fill(); }
-        else if (val === false) { g.fillStyle = '#FF9F43'; g.fill(); g.strokeStyle = '#0F1A17'; g.lineWidth = 2; g.beginPath(); g.moveTo(x - 2.5, y - 2.5); g.lineTo(x + 2.5, y + 2.5); g.moveTo(x + 2.5, y - 2.5); g.lineTo(x - 2.5, y + 2.5); g.stroke(); }
-        else if (kidx === ks.length && this.turn === i && this.phase !== 'end') { g.strokeStyle = '#C8F04A'; g.lineWidth = 2; g.stroke(); }
-        else { g.strokeStyle = '#3A4E44'; g.lineWidth = 1.5; g.stroke(); }
+        const kidx = start + j, x = 140 + j * 16, val = ks[kidx];
+        if (val === true) { g.fillStyle = '#C8F04A'; g.beginPath(); g.arc(x, y, 5, 0, Math.PI * 2); g.fill(); }
+        else if (val === false) { g.strokeStyle = '#FF6B6B'; g.lineWidth = 2.2; g.lineCap = 'round'; g.beginPath(); g.moveTo(x - 4, y - 4); g.lineTo(x + 4, y + 4); g.moveTo(x + 4, y - 4); g.lineTo(x - 4, y + 4); g.stroke(); }
+        else { const cur = kidx === ks.length && this.turn === i && this.phase !== 'end'; g.strokeStyle = cur ? '#F2F5F3' : 'rgba(242,245,243,.4)'; g.lineWidth = cur ? 1.8 : 1.3; g.beginPath(); g.arc(x, y, 4.4, 0, Math.PI * 2); g.stroke(); }
       }
-      g.fillStyle = '#F2F5F3'; g.font = '16px "Black Han Sans", sans-serif'; g.textAlign = 'right';
-      g.fillText(String(this.score(i)), W + 4, y + 1);
+      g.fillStyle = '#F2F5F3'; g.font = '19px "Black Han Sans", sans-serif'; g.textAlign = 'right';
+      g.fillText(String(this.score(i)), 246, y + 1);
+      if (!i) { g.fillStyle = 'rgba(255,255,255,.08)'; g.fillRect(19, 40, 239, 1); }
     }
-    // 가운데 제목
-    g.textAlign = 'center'; g.textBaseline = 'alphabetic';
-    g.fillStyle = 'rgba(15,26,23,.88)'; g.beginPath(); rrPath(g, 262, 3, 320, info ? 44 : 30, 12); g.fill();
-    g.fillStyle = '#F2F5F3'; g.font = '20px "Black Han Sans", "Noto Sans KR", sans-serif';
-    g.fillText(this.sudden() && this.phase !== 'end' ? '서든데스' : '승부차기', 422, 25);
-    if (info) {
-      g.font = '500 11px "Noto Sans KR", sans-serif'; g.fillStyle = '#C9D6CF';
-      const nth = this.n[this.turn] + 1;
+    // 가운데 위
+    const sudden = this.sudden() && this.phase !== 'end';
+    const title = sudden ? '서든데스' : '승부차기', sub = info ? ' · ' + (this.n[this.turn] + 1) + '번째 키커' : '';
+    g.font = '500 12px "Noto Sans KR", sans-serif'; const tw = g.measureText(title + sub).width;
+    g.font = '700 11px "Noto Sans KR", sans-serif'; const lw = g.measureText('PENALTY').width;
+    const pw0 = tw + lw + 34; pill(422 - pw0 / 2, 12, pw0, 26, 13, 'rgba(6,10,12,.74)');
+    g.textAlign = 'left'; g.fillStyle = sudden ? '#FF9F43' : '#C8F04A'; g.fillText('PENALTY', 422 - pw0 / 2 + 13, 25.5);
+    g.fillStyle = '#F2F5F3'; g.font = '500 12px "Noto Sans KR", sans-serif'; g.fillText(title + sub, 422 - pw0 / 2 + 21 + lw, 25.5);
+    // 오른쪽 위: 골키퍼 / 수비 차례 안내
+    if (this.phase === 'pick') {
+      pill(640, 12, 190, 52, 6);
+      g.textAlign = 'left'; g.fillStyle = '#9FB3A9'; g.font = '700 10.5px "Noto Sans KR", sans-serif'; g.fillText('수비 차례 · 우리 골키퍼', 652, 28);
+      g.fillStyle = '#F2F5F3'; g.font = '700 12.5px "Noto Sans KR", sans-serif'; g.fillText('6구역 중 막을 곳 탭', 652, 45);
+      g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(652, 56, 166, 3);
+      g.fillStyle = '#C8F04A'; g.fillRect(652, 56, 166 * Math.max(0, 1 - this.t / 4), 3);
+    } else if (info) {
+      const gk = this.keeper(), pkj = gk.traits.includes('PK 장인');
+      const parts = [['GK', '#8FD8B0', '700 11px'], [gk.name, '#F2F5F3', '700 11.5px'], [gk.isGK ? '반응 ' + gk.stats.rea + ' · 위치 ' + gk.stats.gpos : '', '#DDE4E0', '500 11px'], [pkj ? 'PK 장인' : '', '#F5C542', '700 11px']].filter((x) => x[0]);
+      let w = 20; for (const [t, , f] of parts) { g.font = f + ' "Noto Sans KR", sans-serif'; w += g.measureText(t).width + 7; }
+      pill(830 - w, 12, w, 26, 6, 'rgba(6,10,12,.74)');
+      let x = 830 - w + 10; g.textAlign = 'left';
+      for (const [t, c, f] of parts) { g.font = f + ' "Noto Sans KR", sans-serif'; g.fillStyle = c; g.fillText(t, x, 25.5); x += g.measureText(t).width + 7; }
+    }
+    // 왼쪽 아래: 키커 자막
+    if (info && this.phase !== 'end' && this.phase !== 'intro') {
       const tr = info.traits.filter((x) => x === '세트피스 키커' || x === '피니셔' || x === '해결사');
-      g.fillText(T[this.turn].name + ' ' + nth + '번째 키커 · ' + info.name + ' · ' + footLabel(info) + ' · 슛 ' + this.sho(info) + (tr.length ? ' · ' + tr.join('·') : ''), 422, 40);
-      // 골키퍼 능력치
-      const gk = this.keeper(), gt = gk.isGK ? '반응 ' + gk.stats.rea + ' · 위치 ' + gk.stats.gpos : '';
-      const gtxt = 'GK ' + gk.name + (gt ? ' · ' + gt : '') + (gk.traits.includes('PK 장인') ? ' · PK 장인' : '');
-      g.font = '700 10px "Noto Sans KR", sans-serif';
-      const gw = g.measureText(gtxt).width + 14;
-      g.fillStyle = 'rgba(15,26,23,.85)'; g.beginPath(); rrPath(g, 422 - gw / 2, PKG.y1 + 6, gw, 16, 8); g.fill();
-      g.fillStyle = gk.traits.includes('PK 장인') ? '#F5C542' : '#C9D6CF'; g.textBaseline = 'middle'; g.fillText(gtxt, 422, PKG.y1 + 14); g.textBaseline = 'alphabetic';
+      const sub2 = T[this.turn].name + ' · ' + footLabel(info) + ' · 슛 ' + this.sho(info) + (tr.length ? ' · ' + tr.join('·') : '');
+      g.font = '700 16px "Noto Sans KR", sans-serif'; const nw = g.measureText(info.name).width;
+      g.font = '500 11px "Noto Sans KR", sans-serif'; const sw = g.measureText(sub2).width;
+      const w = 5 + 46 + 12 + Math.max(nw, sw) + 16, y = 390 - 14 - 52;
+      pill(14, y, w, 52, 6);
+      g.fillStyle = T[this.turn].kit; g.fillRect(14, y, 5, 52);
+      g.fillStyle = 'rgba(255,255,255,.07)'; g.fillRect(19, y, 46, 52);
+      g.fillStyle = '#F2F5F3'; g.font = '30px "Black Han Sans", sans-serif'; g.textAlign = 'center'; g.fillText(String(this.n[this.turn] + 1), 42, y + 27);
+      g.textAlign = 'left'; g.font = '700 16px "Noto Sans KR", sans-serif'; g.fillText(info.name, 77, y + 18);
+      g.fillStyle = '#C9D2CD'; g.font = '500 11px "Noto Sans KR", sans-serif'; g.fillText(sub2, 77, y + 37);
     }
-    // 오른쪽 패널
+    // 오른쪽: 세기 게이지 (직접 찰 때)
     if (this.phase === 'aim') {
-      const x = 800, y0 = 120, h = 150;
-      g.fillStyle = '#0F1A17'; g.strokeStyle = '#3A4E44'; g.lineWidth = 1;
-      g.beginPath(); rrPath(g, x, y0, 16, h, 8); g.fill(); g.stroke();
-      g.save(); g.beginPath(); rrPath(g, x, y0, 16, h, 8); g.clip();
-      const oT = this.overT(info);
-      g.fillStyle = 'rgba(255,159,67,.45)'; g.fillRect(x, y0, 16, h * (1 - oT));
-      g.fillStyle = 'rgba(200,240,74,.28)'; g.fillRect(x, y0 + h * (1 - oT), 16, h * (oT - 0.3));
-      g.fillStyle = this.pw > oT ? '#FF9F43' : '#E6ECE8'; g.fillRect(x, y0 + h * (1 - this.pw), 16, h * this.pw);
+      const x = 812, y0 = 104, h = 170, oT = this.overT(info);
+      g.fillStyle = '#F2F5F3'; g.font = '700 11px "Noto Sans KR", sans-serif'; g.textAlign = 'right'; g.fillText('세기', 826, y0 - 12);
+      g.save(); g.beginPath(); rrPath(g, x, y0, 10, h, 5); g.clip();
+      g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(x, y0, 10, h);
+      g.fillStyle = 'rgba(255,106,78,.5)'; g.fillRect(x, y0, 10, h * (1 - oT));
+      g.fillStyle = 'rgba(200,240,74,.28)'; g.fillRect(x, y0 + h * (1 - oT), 10, h * (oT - 0.3));
+      const gr = g.createLinearGradient(0, y0 + h, 0, y0 + h * (1 - this.pw));
+      gr.addColorStop(0, 'rgba(255,255,255,.85)'); gr.addColorStop(1, this.pw > oT ? '#FF6A4E' : '#C8F04A');
+      g.fillStyle = gr; g.fillRect(x, y0 + h * (1 - this.pw), 10, h * this.pw);
       g.restore();
-      g.font = '700 9px "Noto Sans KR", sans-serif'; g.textAlign = 'right';
-      g.fillStyle = '#FF9F43'; g.fillText('넘어감', x - 5, y0 + 12);
-      g.fillStyle = '#C8F04A'; g.fillText('적정', x - 5, y0 + h * 0.45);
-      g.fillStyle = '#9FB3A9'; g.fillText('약함', x - 5, y0 + h - 4);
-      if (!this.coarse) { g.textAlign = 'center'; g.fillStyle = '#C9D6CF'; g.font = '500 10px "Noto Sans KR", sans-serif'; g.fillText('방향키 조준 · D 길게', 760, y0 + h + 22); }
-    } else if (this.phase === 'pick') {
-      g.fillStyle = 'rgba(15,26,23,.92)'; g.strokeStyle = '#2A3B33'; g.lineWidth = 1;
-      g.beginPath(); rrPath(g, 662, 10, 168, 60, 12); g.fill(); g.stroke();
-      g.textAlign = 'left'; g.fillStyle = '#9FB3A9'; g.font = '700 10px "Noto Sans KR", sans-serif'; g.fillText('수비 차례 · 우리 골키퍼', 674, 28);
-      g.fillStyle = '#F2F5F3'; g.font = '700 12px "Noto Sans KR", sans-serif'; g.fillText('6구역 중 막을 곳 탭', 674, 46);
-      g.fillStyle = '#2A3B33'; g.fillRect(674, 56, 144, 4);
-      g.fillStyle = '#C8F04A'; g.fillRect(674, 56, 144 * Math.max(0, 1 - this.t / 4), 4);
+      g.strokeStyle = 'rgba(255,255,255,.18)'; g.lineWidth = 1; g.beginPath(); rrPath(g, x, y0, 10, h, 5); g.stroke();
+      if (this.pw > 0) { g.fillStyle = '#fff'; g.fillRect(x - 4, y0 + h * (1 - this.pw) - 1, 18, 2); }
+      g.font = '500 10.5px "Noto Sans KR", sans-serif';
+      g.fillStyle = '#FFB27A'; g.fillText('넘어감', x - 7, y0 + h * (1 - oT) / 2);
+      g.fillStyle = '#C8F04A'; g.fillText('적정', x - 7, y0 + h * (1 - (oT + 0.3) / 2));
+      g.fillStyle = '#DDE4E0'; g.fillText('약함', x - 7, y0 + h * 0.85);
+      if (!this.coarse) {
+        g.font = '500 11px "Noto Sans KR", sans-serif'; const t = '방향키 조준 · D 길게 눌러 세기', w = g.measureText(t).width + 20;
+        pill(830 - w, 390 - 16 - 24, w, 24, 12, 'rgba(6,10,12,.6)'); g.fillStyle = '#DDE4E0'; g.textAlign = 'center'; g.fillText(t, 830 - w / 2, 390 - 16 - 12);
+      }
     }
     if (this.phase === 'intro') {
-      g.fillStyle = 'rgba(15,26,23,.85)'; g.beginPath(); rrPath(g, 272, 150, 300, 70, 14); g.fill();
-      g.fillStyle = '#F2F5F3'; g.font = '22px "Black Han Sans", sans-serif'; g.textAlign = 'center';
-      g.fillText('승부차기', 422, 182);
-      g.font = '500 12px "Noto Sans KR", sans-serif'; g.fillStyle = '#C9D6CF';
-      g.fillText(T[this.first].name + ' 먼저 찹니다', 422, 204);
+      pill(272, 150, 300, 72, 8);
+      g.fillStyle = '#C8F04A'; g.fillRect(272, 150, 300, 3);
+      g.fillStyle = '#F2F5F3'; g.font = '24px "Black Han Sans", sans-serif'; g.textAlign = 'center'; g.fillText('승부차기', 422, 180);
+      g.font = '500 12px "Noto Sans KR", sans-serif'; g.fillStyle = '#C9D2CD'; g.fillText(T[this.first].name + ' 먼저 찹니다', 422, 204);
     }
-    if (this.banner) {
+    // 결과 자막 (오른쪽 아래)
+    if (this.banner && this.phase !== 'end') {
       const age = (performance.now() - this.banner.t0) / 1000;
-      if (age < 1.4) {
-        const s = 1 + Math.max(0, 0.25 - age) * 1.6;
-        g.save(); g.translate(422, 262); g.scale(s, s);
-        g.font = '44px "Black Han Sans", "Noto Sans KR", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-        g.lineWidth = 6; g.strokeStyle = 'rgba(15,26,23,.9)'; g.strokeText(this.banner.text, 0, 0);
-        g.fillStyle = this.banner.good ? '#C8F04A' : '#FF9F43'; g.fillText(this.banner.text, 0, 0);
+      if (age < 1.5) {
+        const A = this.anim, sub3 = A && A.res === 'save' ? 'GK ' + this.keeper().name : info ? info.name : '';
+        const a = Math.min(1, age / 0.12), slide = (1 - a) * 30, w = 210, y = 390 - 14 - 62;
+        g.save(); g.globalAlpha = Math.min(1, (1.5 - age) / 0.25, a);
+        pill(830 - w + slide, y, w, 62, 6);
+        g.fillStyle = this.banner.good ? '#C8F04A' : '#FF9F43'; g.fillRect(830 - w + slide, y, 6, 62);
+        g.textAlign = 'left'; g.font = '32px "Black Han Sans", "Noto Sans KR", sans-serif'; g.fillStyle = this.banner.good ? '#C8F04A' : '#FF9F43';
+        g.fillText(this.banner.text, 830 - w + slide + 20, y + 27);
+        g.fillStyle = '#C9D2CD'; g.font = '500 11.5px "Noto Sans KR", sans-serif'; g.fillText(sub3, 830 - w + slide + 22, y + 50);
         g.restore();
       }
     }
     if (this.phase === 'end' && this.result) {
-      g.fillStyle = 'rgba(15,26,23,.88)'; g.beginPath(); rrPath(g, 252, 130, 340, 110, 16); g.fill();
-      g.strokeStyle = '#C8F04A'; g.lineWidth = 2; g.stroke();
-      const w = this.result.winner;
+      pill(252, 130, 340, 110, 8);
+      g.fillStyle = '#C8F04A'; g.fillRect(252, 130, 340, 3);
+      const w2 = this.result.winner;
       g.textAlign = 'center'; g.fillStyle = '#F2F5F3';
-      g.font = '30px "Black Han Sans", sans-serif'; g.fillText(T[w].name + ' 승리', 422, 178);
-      g.font = '700 14px "Noto Sans KR", sans-serif'; g.fillStyle = '#C9D6CF';
-      g.fillText('승부차기 ' + this.result.pk[0] + ' : ' + this.result.pk[1], 422, 210);
+      g.font = '30px "Black Han Sans", sans-serif'; g.fillText(T[w2].name + ' 승리', 422, 176);
+      g.font = '700 14px "Noto Sans KR", sans-serif'; g.fillStyle = '#C9D2CD';
+      g.fillText('승부차기 ' + this.result.pk[0] + ' : ' + this.result.pk[1], 422, 208);
     }
+    g.textBaseline = 'alphabetic'; g.textAlign = 'left';
   }
 }
