@@ -15,8 +15,8 @@ const GFX = {
     return this.flags[f];
   },
   // 주황 유니폼 픽셀(채도 높고 색상 0.03~0.085)을 국가 색으로 바꿈
-  kit(look, color) {
-    const key = look + color;
+  kit(look, color, pat) {
+    const key = look + color + (pat || '');
     if (this.cache.has(key)) return this.cache.get(key);
     const im = this.bodies[0]; // 0번 몸통을 틀로 쓰고 피부·머리색을 팔레트 교체
     const c = document.createElement('canvas');
@@ -28,6 +28,7 @@ const GFX = {
       const main = U.hex2rgb(color);
       const lum = (main[0] * .3 + main[1] * .59 + main[2] * .11) / 255;
       const dk = main.map((v) => Math.round(v * (lum > .8 ? .62 : .58)));
+      const wm = [242, 242, 242], wd = wm.map((v) => Math.round(v * .62)); // 체크무늬 흰 칸
       const lc = U.lookCols(look), tgt = [lc.hair, lc.hairD, lc.skin, lc.skinD].map(U.hex2rgb);
       const head = (i) => { // 틀의 머리·피부색과 가장 가까운 색이면 선수 팔레트로 교체
         let bi = -1, bd = 3600;
@@ -47,7 +48,9 @@ const GFX = {
         if (h < 0) h += 1;
         if (h < 0.03 || h > 0.085) { head(i); continue; }
         const t = U.clamp((v - 0.55) / (0.92 - 0.55), 0, 1);
-        a[i] = dk[0] + (main[0] - dk[0]) * t; a[i + 1] = dk[1] + (main[1] - dk[1]) * t; a[i + 2] = dk[2] + (main[2] - dk[2]) * t;
+        const q = i >> 2, wh = pat === 'check' && ((((q % c.width) / 7) | 0) + (((q / c.width) / 7) | 0)) % 2 === 1;
+        const M = wh ? wm : main, D = wh ? wd : dk;
+        a[i] = D[0] + (M[0] - D[0]) * t; a[i + 1] = D[1] + (M[1] - D[1]) * t; a[i + 2] = D[2] + (M[2] - D[2]) * t;
       }
       x.putImageData(d, 0, 0);
     } catch (e) { /* file:// 등에서 실패하면 원본 유지 */ }
@@ -212,7 +215,7 @@ class Renderer {
   addFx(f, now) { f.t0 = now; f.dur = f.dur || 800; this.fx.push(f); }
   drawPlayer(g, p, m) {
     const s = this.s, X = this.X(p.x), Y = this.Y(p.y);
-    const spr = GFX.kit(p.info.look, p.isGK ? p.t.gkKit : p.t.kit);
+    const spr = GFX.kit(p.info.look, p.isGK ? p.t.gkKit : p.t.kit, p.isGK ? null : p.t.kitPat);
     const w = 1.07 * s, h = 1.6 * s;
     g.save(); g.translate(X, Y);
     g.fillStyle = 'rgba(0,0,0,.28)';

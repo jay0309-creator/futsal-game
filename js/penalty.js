@@ -334,7 +334,7 @@ class Shootout {
     // 키커 (차기 전엔 공이 발 앞, 찬 뒤엔 날아가는 공이 잘 보이게 공을 위에)
     if (info || A) {
       const kinfo = info || this.kicker(), Lc = U.lookCols(kinfo.look), kp2 = this.kickerPose(now, kinfo);
-      const drawK = () => PKF.drawKicker(g, kp2, { kit: kT.kit, shorts: shortsColor(kT.kit), skin: Lc.skin, hair: Lc.hair }, this.k, { name: kinfo.name, num: this.n[this.turn] + 1 });
+      const drawK = () => PKF.drawKicker(g, kp2, { kit: kT.kit, pat: kT.kitPat, shorts: shortsColor(kT.kit), skin: Lc.skin, hair: Lc.hair }, this.k, { name: kinfo.name, num: this.n[this.turn] + 1 });
       if (A && A.t > 0.55) { drawK(); drawBallNow(); } else { drawBallNow(); drawK(); }
     } else drawBallNow();
     {

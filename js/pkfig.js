@@ -91,6 +91,12 @@ const PKF = (() => {
   const FX = [[-2.6, -3.4, 6, 'rgba(3,14,10,.62)'], [1.4, 1.8, 1.1, 'rgba(255,243,214,.6)']]; // 그림자 쪽(가장자리 포함) · 조명 쪽 테두리 빛
   let Q = 2; // 그림 품질: 2 전부, 1 음영 1번·저해상도, 0 음영 없음 (느린 기기면 자동으로 낮춤)
   function begin() { BB = [1e9, 1e9, -1e9, -1e9]; return []; }
+  // 체크무늬 상의(크로아티아): 팀 색 + 흰 칸, 8px 격자
+  const CHK = {};
+  function chkPat(ctx, col) {
+    if (!CHK[col]) { const c = document.createElement('canvas'); c.width = c.height = 16; const x = c.getContext('2d'); x.fillStyle = col; x.fillRect(0, 0, 16, 16); x.fillStyle = '#F2F2F2'; x.fillRect(0, 0, 8, 8); x.fillRect(8, 8, 8, 8); CHK[col] = c; }
+    return ctx.createPattern(CHK[col], 'repeat');
+  }
   function flush(G, k0, items, opt) {
     if (!items.length || BB[0] > BB[2]) return;
     const k = Math.min(k0, Q >= 2 ? 2 : 1.25); // 사람 그림은 최대 2배 해상도로 (휴대폰 부담 줄이기)
@@ -107,7 +113,7 @@ const PKF = (() => {
         l.save(); l.translate(it.x, it.y); l.rotate(it.rot || 0); if (it.sx) l.scale(it.sx, 1);
         l.font = it.font; l.fillStyle = it.fill; l.textAlign = 'center'; l.textBaseline = 'middle'; l.fillText(it.text, 0, 0); l.restore();
       } else if (it.stroke) { l.strokeStyle = it.stroke; l.lineWidth = it.lw; l.lineCap = 'round'; l.stroke(it.p); }
-      else { l.fillStyle = it.fill; l.fill(it.p); }
+      else { l.fillStyle = it.fill.chk ? chkPat(l, it.fill.chk) : it.fill; l.fill(it.p); }
     }
     l.globalAlpha = 1;
     o.setTransform(1, 0, 0, 1, 0, 0); o.globalCompositeOperation = 'source-over'; o.clearRect(0, 0, W, H); o.fillStyle = '#000'; o.fillRect(0, 0, W, H);
@@ -401,7 +407,7 @@ const PKF = (() => {
       it.push({ p: limbPath(sh, el, wr, sp(ARM, 1.18), s, fl), fill: C.skin });
       const d = nrm(wr.x - el.x, wr.y - el.y);
       it.push({ p: ell(P(wr.x + d.x * 4.5 * s, wr.y + d.y * 4.5 * s), 4.6 * s, 6.4 * s, Math.atan2(d.y, d.x) - Math.PI / 2), fill: C.skin });
-      it.push({ p: limbPath(sh, el, wr, sp(ARM, 1.42), s, fl, 0, 0.5), fill: C.kit });
+      it.push({ p: limbPath(sh, el, wr, sp(ARM, 1.42), s, fl, 0, 0.5), fill: C.pat === 'check' ? { chk: C.kit } : C.kit });
     };
     let it;
     const backLegs = ['L', 'R'].filter((S) => back.includes('leg' + S)), frontLegs = ['L', 'R'].filter((S) => !back.includes('leg' + S));
@@ -420,14 +426,14 @@ const PKF = (() => {
     // 상의 + 이름·번호
     it = begin(); T.pts.forEach(track);
     const q = (dx, dy) => P(T.hp.x + (T.px.x * dx + T.ax.x * dy) * s, T.hp.y + (T.px.y * dx + T.ax.y * dy) * s), H = T.H;
-    it.push({ p: T.path, fill: C.kit });
+    it.push({ p: T.path, fill: C.pat === 'check' ? { chk: C.kit } : C.kit });
     const col = new Path2D(); col.moveTo(q(-9, H + 3).x, q(-9, H + 3).y); col.quadraticCurveTo(q(0, H + 1).x, q(0, H + 1).y, q(9, H + 3).x, q(9, H + 3).y);
     it.push({ p: col, stroke: 'rgba(0,0,0,.4)', lw: 2.6 * s });
     const fold = new Path2D();
     fold.moveTo(q(-27, H - 22).x, q(-27, H - 22).y); fold.quadraticCurveTo(q(-14, H - 40).x, q(-14, H - 40).y, q(-20, H - 70).x, q(-20, H - 70).y);
     fold.moveTo(q(26, H - 18).x, q(26, H - 18).y); fold.quadraticCurveTo(q(14, H - 44).x, q(14, H - 44).y, q(22, 14).x, q(22, 14).y);
     it.push({ p: fold, stroke: 'rgba(0,0,0,.22)', lw: 2.2 * s });
-    const ang = Math.atan2(T.ax.y, T.ax.x) + Math.PI / 2, nm = q(0, H - 17), nb = q(0, H - 52), light = lum(C.kit) > 0.6, tc = light ? 'rgba(20,24,30,.9)' : 'rgba(255,255,255,.93)';
+    const ang = Math.atan2(T.ax.y, T.ax.x) + Math.PI / 2, nm = q(0, H - 17), nb = q(0, H - 52), light = lum(C.kit) > 0.6 || C.pat === 'check', tc = light ? 'rgba(20,24,30,.9)' : 'rgba(255,255,255,.93)';
     if (opts.name) it.push({ text: opts.name, x: nm.x, y: nm.y, rot: ang, font: `700 ${(Math.min(11, 62 / opts.name.length) * s).toFixed(1)}px "Noto Sans KR", sans-serif`, fill: tc });
     it.push({ text: String(opts.num || ''), x: nb.x, y: nb.y, rot: ang, sx: 0.86, font: `${(42 * s).toFixed(1)}px "Black Han Sans", "Noto Sans KR", sans-serif`, fill: tc });
     flush(G, k, it);

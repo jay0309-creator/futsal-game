@@ -256,7 +256,7 @@ const App = {
           ${kind === 'opp' ? '<button class="btn sm" data-a="rnd" style="margin-left:8px">무작위</button>' : ''}
           <div class="steps">${steps.map((s, i) => `<span class="${i === cur ? 'on' : ''}">${i + 1} ${s}</span>`).join('')}</div></div>
         <div style="flex:1;display:flex;gap:12px;min-height:0">
-          <div class="ngrid" style="flex:1">${TEAM_ORDER.map((c) => `<button class="nf ${c === sel ? 'on' : ''} ${kind === 'opp' && c === st.team ? 'dis' : ''}" data-a="pick" data-v="${c}" aria-label="국기">${flag(c, 62, 46)}</button>`).join('')}</div>
+          <div class="ngrid" style="flex:1">${TEAM_ORDER.map((c) => `<button class="nf ${c === sel ? 'on' : ''} ${kind === 'opp' && c === st.team ? 'dis' : ''}" data-a="pick" data-v="${c}" aria-label="${TEAMS[c].name}">${flag(c, 48, 36)}<span class="nfn">${TEAMS[c].name}</span></button>`).join('')}</div>
           <div class="card side">${side}${extra}<button class="btn pri" data-a="next" style="margin-top:auto" ${sel ? '' : 'disabled'}>${nextLbl} →</button></div>
         </div></div>`, {
         back: () => (kind === 'my' ? this.main() : this.nation('my')),
@@ -970,7 +970,7 @@ const App = {
       const sorted = infos.slice().sort((a, b) => (a.isGK - b.isGK) || pkKey(b) - pkKey(a));
       const first = ord ? ord.map((i) => infos.find((p) => p.idx === i)) : [];
       const list = first.concat(sorted.filter((p) => !first.includes(p)));
-      return { code: t.code, name: t.name, flag: t.flag, kit: t.kit, gkKit: t.gkKit, order: list, gk: infos.find((p) => p.isGK) || infos[0] };
+      return { code: t.code, name: t.name, flag: t.flag, kit: t.kit, gkKit: t.gkKit, kitPat: t.kitPat, order: list, gk: infos.find((p) => p.isGK) || infos[0] };
     };
     this.ov.innerHTML = '';
     this.sh = new Shootout({ teams: [build(m.teams[0], order), build(m.teams[1], null)], user: m.auto ? -1 : 0, level: m.level, sfx: (n) => SFX.play(n), onDone: (r) => this.finishMatch(r.pk) });

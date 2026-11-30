@@ -105,7 +105,7 @@ class Match {
   mkTeam(tc, i) {
     const T = TEAMS[tc.code];
     const t = {
-      i, code: tc.code, name: T.name, flag: T.flag, kit: tc.kit, gkKit: tc.gkKit, dir: i === 0 ? 1 : -1,
+      i, code: tc.code, name: T.name, flag: T.flag, kit: tc.kit, gkKit: tc.gkKit, kitPat: T.pattern && tc.kit === T.kit ? T.pattern : null, dir: i === 0 ? 1 : -1,
       formation: tc.formation, style: tc.style, cond: tc.cond || {}, stam: {}, mins: {}, bench: tc.bench.slice(),
       subs: [], order: null, orderT: 0, orderCd: 0, fouls: 0, passLen: PASS_LEN[tc.passLen] ? tc.passLen : 'mid', shotFreq: SHOT_FREQ[tc.shotFreq] ? tc.shotFreq : 'mid', players: [], ph: 'loose', pressers: [], chaser: null, supporter: null,
     };
