@@ -359,16 +359,17 @@ class Shootout {
       const bc = col(u), br = row(v);
       let p = 0;
       if (bc === gz.c) {
-        p = (gz.r === br ? 0.58 : 0.26) - (pw - 0.5) * 0.4;
+        p = (gz.r === br ? 0.68 : 0.34) - (pw - 0.5) * 0.4;
         if (bc !== 1) p -= Math.max(0, au - 0.6) / 0.4 * 0.3 + (br === 0 ? Math.max(0, v - 0.7) / 0.3 * 0.2 : 0);
       } else if (Math.abs(bc - gz.c) === 1) p = bc === 1 ? (br === 1 ? 0.18 : 0.05) - pw * 0.08 : 0.05;
+      const far = Math.abs(bc - gz.c) === 2; // 반대쪽으로 날았으면 못 막음
       if (pw < 0.3 && Math.abs(bc - gz.c) <= 1) p += 0.25;
       const gkRea = gk.isGK ? gk.stats.rea : 50, gkPos = gk.isGK ? gk.stats.gpos : 50;
       p += (gkRea - 75) / 200 + (gkPos - 75) / 250;
       p -= (this.sho(info) - 75) / 220; // 슛 좋은 키커는 더 구석·더 세게
       if (!this.userKeeping()) p += LEVELS[this.o.level].gk * (this.userKicking() ? 1 : 0.5);
       if (gk.traits.includes('PK 장인')) p += 0.15;
-      saved = Math.random() < U.clamp(p, 0, 0.92);
+      saved = !far && Math.random() < U.clamp(p, 0, 0.92);
     }
     let res;
     if (out === 'over' || out === 'wide') res = 'miss';
@@ -377,6 +378,7 @@ class Shootout {
     const nat = this.natural(info);
     this.anim = { t: 0, u, v, pw, gz, res, out, flight: 0.5 - pw * 0.18, foot: info.foot === 'L' ? 'L' : 'R', from: info.foot === 'L' ? 1 : -1, nat };
     this.anim.end = 0.55 + this.anim.flight + 1.5;
+    this.planKeeper();
     this.phase = 'anim'; this.t = 0;
     this.resolved = false;
   }
@@ -460,27 +462,92 @@ class Shootout {
   gy(v) { return PKG.y1 - v * PKH; }
   // 골키퍼 위치·자세 (날아가서 막는 동작 포함)
   keeperPose(now) {
-    const A = this.anim, base = { x: PKG.cx, y: PKG.y1 - 25 * GK_SC };
+    const A = this.anim;
     if (!A) {
-      const sway = this.phase === 'intro' ? 0 : Math.sin(now / 260) * 4;
+      const base = { x: PKG.cx, y: PKG.y1 - 25 * GK_SC }, sway = this.phase === 'intro' ? 0 : Math.sin(now / 260) * 4;
       return { x: base.x + sway, y: base.y + Math.abs(Math.sin(now / 130)) * 0.8, rot: 0, J: keeperJ('ready', 0), air: 0, streak: 0 };
     }
-    const k = U.clamp((A.t - 0.5) / 0.42, 0, 1), e = 1 - Math.pow(1 - k, 2.2);
-    const dip = A.t > 0.42 && A.t < 0.52 ? Math.sin((A.t - 0.42) / 0.1 * Math.PI) * 3 : 0;
-    const c = A.gz.c - 1, top = A.gz.r === 0;
+    return this.gkPose(A, A.t);
+  }
+  // 시각 t의 다이빙 자세. A.gzA = 날아가는 구역, A.reach = 뻗는 정도, A.off = 다 뻗었을 때 몸 위치 보정(px), A.late = 늦게 반응(초)
+  gkPose(A, t) {
+    t -= A.late || 0;
+    const base = { x: PKG.cx, y: PKG.y1 - 25 * GK_SC }, z = A.gzA || A.gz, sr = A.reach == null ? 1 : A.reach;
+    const k = U.clamp((t - 0.5) / 0.42, 0, 1), e = 1 - Math.pow(1 - k, 2.2), es = e * sr;
+    const ox = (A.off ? A.off.x : 0) * e, oy = (A.off ? A.off.y : 0) * e;
+    const dip = t > 0.42 && t < 0.52 ? Math.sin((t - 0.42) / 0.1 * Math.PI) * 3 : 0;
+    const c = z.c - 1, top = z.r === 0;
     if (c !== 0) {
       const ty = top ? PKG.y1 - PKH * 0.6 : PKG.y1 - 13 * GK_SC;
-      let x = base.x + c * PKW * 0.17 * e, y = U.lerp(base.y, ty, e) - Math.sin(Math.PI * k) * (top ? 12 : 5) + dip;
-      let rot = c * (top ? 1.2 : 1.48) * e;
-      const f = U.clamp((A.t - 0.94) / 0.3, 0, 1);
-      if (f > 0) { y = U.lerp(y, PKG.y1 - 9 * GK_SC, f * f); rot = c * U.lerp(top ? 1.2 : 1.48, 1.56, f); }
-      return { x, y, rot, J: keeperJ('side', e, c), air: (base.y - y) / 40 + 0.4 * e, streak: k > 0.1 && k < 1 ? c : 0 };
+      let x = base.x + c * PKW * 0.17 * es + ox, y = U.lerp(base.y, ty, e) - Math.sin(Math.PI * k) * (top ? 12 : 5) + dip + oy;
+      let rot = c * (top ? 1.2 : 1.48) * es;
+      const f = U.clamp((t - 0.94) / 0.3, 0, 1);
+      if (f > 0) { y = U.lerp(y, PKG.y1 - 9 * GK_SC, f * f); rot = c * U.lerp((top ? 1.2 : 1.48) * sr, 1.56, f); }
+      return { x, y, rot, J: keeperJ('side', es, c), air: (base.y - y) / 40 + 0.4 * e, streak: k > 0.1 && k < 1 ? c : 0 };
     }
     if (top) {
-      const up = Math.sin(Math.min(1, k) * Math.PI * 0.5) * 30 - U.clamp((A.t - 0.95) / 0.3, 0, 1) * 30;
-      return { x: base.x, y: base.y - up + dip, rot: 0, J: keeperJ('up', e), air: up / 30, streak: 0 };
+      const up = Math.sin(Math.min(1, k) * Math.PI * 0.5) * 30 * sr - U.clamp((t - 0.95) / 0.3, 0, 1) * 30 * sr;
+      return { x: base.x + ox, y: base.y - up + dip + oy, rot: 0, J: keeperJ('up', es), air: up / 30, streak: 0 };
     }
-    return { x: base.x, y: base.y + 6 * e + dip, rot: 0, J: keeperJ('low', e), air: 0, streak: 0 };
+    return { x: base.x + ox, y: base.y + 6 * e + dip + oy, rot: 0, J: keeperJ('low', es), air: 0, streak: 0 };
+  }
+  // 골키퍼 몸을 캡슐(선분+반지름) 목록으로 — 공이 닿는지 판단용
+  gkCaps(pose) {
+    const { x, y, rot, J } = pose, cs = Math.cos(rot), sn = Math.sin(rot);
+    const T = (q) => ({ x: x + (q.x * cs - q.y * sn) * GK_SC, y: y + (q.x * sn + q.y * cs) * GK_SC });
+    const cap = (a, b, r) => [T(a), T(b), r * GK_SC];
+    const out = [cap(P2(0, -3), P2(0, -21), 11), cap(P2(0, -33.6), P2(0, -33.6), 7.4)];
+    for (const S of ['L', 'R']) {
+      const el = J['el' + S], wr = J['wr' + S], dx = wr.x - el.x, dy = wr.y - el.y, L = Math.hypot(dx, dy) || 1;
+      out.push(cap(J['sh' + S], el, 2.8), cap(el, wr, 2.7), cap(wr, P2(wr.x + dx / L * 5, wr.y + dy / L * 5), 3.7));
+      const an = J['ank' + S];
+      out.push(cap(J['hip' + S], J['knee' + S], 4.2), cap(J['knee' + S], an, 3), cap(an, P2(an.x, an.y + 1.6), 4));
+    }
+    return out;
+  }
+  // 점(공 중심)과 몸 표면 사이 거리 (음수 = 겹침) + 가장 가까운 몸 위 점
+  gkGap(pose, px, py) {
+    let best = { d: 1e9, qx: px, qy: py };
+    for (const [a, b, r] of this.gkCaps(pose)) {
+      const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy;
+      const tt = L2 ? U.clamp(((px - a.x) * dx + (py - a.y) * dy) / L2, 0, 1) : 0;
+      const qx = a.x + dx * tt, qy = a.y + dy * tt, d = Math.hypot(px - qx, py - qy) - r;
+      if (d < best.d) best = { d, qx, qy };
+    }
+    return best;
+  }
+  // 결과에 맞는 다이빙: 선방이면 공이 장갑·몸에 닿게, 골·골대·빗나감이면 공이 몸을 비켜가게
+  planKeeper() {
+    const A = this.anim, tc = 0.55 + A.flight, R = 8.2;
+    const tx = this.gx(A.u), ty = this.gy(A.v) - R * 0.3;
+    const gap = () => this.gkGap(this.gkPose(A, tc), tx, ty);
+    A.gzA = A.gz; A.reach = 1; A.off = { x: 0, y: 0 }; A.late = 0;
+    if (A.res === 'save') {
+      const fit = (z) => {
+        A.gzA = z; A.off = { x: 0, y: 0 };
+        const g = gap(), need = g.d + R * 0.4; // 공이 장갑에 살짝 겹칠 만큼
+        if (need > 0) { const dx = tx - g.qx, dy = ty - g.qy, L = Math.hypot(dx, dy) || 1; A.off = { x: dx / L * need, y: dy / L * need }; }
+        return Math.max(0, need);
+      };
+      const n1 = fit(A.gz);
+      if (n1 > (this.userKeeping() ? 60 : 28)) { // 고른 쪽에서 너무 멀면 공 쪽으로 반응해서 막는 모습 (직접 고른 구역은 웬만하면 유지)
+        const keep = { z: A.gzA, off: A.off };
+        const n2 = fit({ c: this.gx(A.u) < PKG.cx - PKW / 6 ? 0 : this.gx(A.u) > PKG.cx + PKW / 6 ? 2 : 1, r: A.v > 0.5 ? 0 : 1 });
+        if (n2 >= n1) { A.gzA = keep.z; A.off = keep.off; }
+      }
+      return;
+    }
+    const need = R + 7;
+    if (gap().d >= need) return;
+    let best = null;
+    for (const lt of [0, 0.08, 0.16]) for (const sr of [1, 0.85, 0.7, 0.55]) for (const oy of [0, 10, -10, 20, -20, 30, -30]) for (const ox of [0, 10, -10, 20, -20]) {
+      A.late = lt; A.reach = sr; A.off = { x: ox, y: oy };
+      if (this.gkPose(A, tc).y > PKG.y1 - 9 * GK_SC + 2) continue; // 땅 밑으로 꺼지지 않게
+      const d = gap().d, cost = lt * 120 + (1 - sr) * 60 + Math.abs(oy) + Math.abs(ox) * 1.3;
+      const sc = d >= need ? cost : 1000 - d;
+      if (!best || sc < best.sc) best = { sc, lt, sr, ox, oy };
+    }
+    A.late = best.lt; A.reach = best.sr; A.off = { x: best.ox, y: best.oy };
   }
   draw(g, now) {
     if (!this.bg) this.buildBg();
@@ -490,28 +557,9 @@ class Shootout {
     const kT = this.o.teams[this.turn], gT = this.o.teams[1 - this.turn];
     const gkInfo = this.keeper();
     const A = this.anim;
-    // 골키퍼
-    const kp = this.keeperPose(now);
-    g.fillStyle = 'rgba(0,0,0,' + (0.3 - Math.min(0.18, kp.air * 0.12)) + ')';
-    g.beginPath(); g.ellipse(kp.x + Math.sin(kp.rot) * 20, PKG.y1 + 1, 17 + Math.abs(Math.sin(kp.rot)) * 14, 3.4, 0, 0, Math.PI * 2); g.fill();
-    if (kp.streak) {
-      g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 2;
-      for (let i = 0; i < 3; i++) { const yy = kp.y - 20 + i * 14; g.beginPath(); g.moveTo(kp.x - kp.streak * (30 + i * 6), yy); g.lineTo(kp.x - kp.streak * (52 + i * 6), yy + 2); g.stroke(); }
-    }
-    drawFigure(g, kp.x, kp.y, GK_SC, kp.rot, { look: gkInfo.look, kit: gT.gkKit, shorts: '#1C1F26', sock: gT.gkKit, gk: true, mouth: A && A.t > 0.5 ? 6.4 : 5.4 }, kp.J, 'front');
-    // 수비 구역 선택
-    if (this.phase === 'pick') {
-      const cw = PKW / 3, rh = PKH / 2;
-      for (let r = 0; r < 2; r++) for (let c = 0; c < 3; c++) {
-        const x = PKG.x0 + c * cw + 2, y = PKG.y0 + r * rh + 2, sel = this.zone.c === c && this.zone.r === r;
-        g.fillStyle = sel ? 'rgba(200,240,74,.32)' : 'rgba(15,26,23,.22)';
-        g.strokeStyle = sel ? '#C8F04A' : 'rgba(200,240,74,.6)'; g.lineWidth = sel ? 2.5 : 1.5;
-        g.beginPath(); rrPath(g, x, y, cw - 4, rh - 4, 7); g.fill(); g.stroke();
-      }
-    }
     // 공 (실제보다 약 1.4배 크게 — 잘 보이게)
     const sx = PKG.sx, sy = PKG.sy - 10, R0 = 10.5, R1 = 8.2;
-    let bx = sx, by = sy, br = R0, brot = 0, bvis = true, shy = PKG.sy, inNet = false;
+    let bx = sx, by = sy, br = R0, brot = 0, bvis = true, shy = PKG.sy, inNet = false, ripple = null;
     if (A) {
       const t0 = 0.55, F = A.flight, tt = A.t - t0;
       const tx = this.gx(A.u), ty = this.gy(A.v) - R1 * 0.3;
@@ -530,10 +578,33 @@ class Shootout {
           else { bx = tx + A.u * a2 * 120; by = ty - (A.out === 'over' ? a2 * 80 : -a2 * 6); br = Math.max(1, R1 - a2 * 4); if (a2 > 0.6) bvis = false; }
         }
       }
-      if (A.res === 'goal' && tt > F) {
-        const a2 = tt - F, q = Math.min(1, a2 / 0.35);
-        g.strokeStyle = 'rgba(255,255,255,' + (0.65 * (1 - q)) + ')'; g.lineWidth = 2;
-        g.beginPath(); g.ellipse(PKG.cx + (tx - PKG.cx) * 0.88, ty + 4, 6 + q * 18, 4 + q * 12, 0, 0, Math.PI * 2); g.stroke();
+      if (A.res === 'goal' && tt > F) ripple = { x: PKG.cx + (tx - PKG.cx) * 0.88, y: ty + 4, q: Math.min(1, (tt - F) / 0.35) };
+    }
+    // 그물 안에 들어간 공은 골키퍼 뒤에 그림 (골라인 너머)
+    if (inNet) {
+      if (ripple) { g.strokeStyle = 'rgba(255,255,255,' + (0.65 * (1 - ripple.q)) + ')'; g.lineWidth = 2; g.beginPath(); g.ellipse(ripple.x, ripple.y, 6 + ripple.q * 18, 4 + ripple.q * 12, 0, 0, Math.PI * 2); g.stroke(); }
+      g.fillStyle = 'rgba(0,0,0,.3)'; g.beginPath(); g.ellipse(bx + 2, Math.max(by + br * 0.8, shy), br * 1.05, br * 0.32, 0, 0, Math.PI * 2); g.fill();
+      drawPkBall(g, bx, by, br, brot);
+      g.strokeStyle = 'rgba(255,255,255,.25)'; g.lineWidth = 1; g.beginPath(); g.moveTo(bx - br - 2, by); g.lineTo(bx + br + 2, by); g.moveTo(bx, by - br - 2); g.lineTo(bx, by + br + 2); g.stroke();
+      bvis = false;
+    }
+    // 골키퍼
+    const kp = this.keeperPose(now);
+    g.fillStyle = 'rgba(0,0,0,' + (0.3 - Math.min(0.18, kp.air * 0.12)) + ')';
+    g.beginPath(); g.ellipse(kp.x + Math.sin(kp.rot) * 20, PKG.y1 + 1, 17 + Math.abs(Math.sin(kp.rot)) * 14, 3.4, 0, 0, Math.PI * 2); g.fill();
+    if (kp.streak) {
+      g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 2;
+      for (let i = 0; i < 3; i++) { const yy = kp.y - 20 + i * 14; g.beginPath(); g.moveTo(kp.x - kp.streak * (30 + i * 6), yy); g.lineTo(kp.x - kp.streak * (52 + i * 6), yy + 2); g.stroke(); }
+    }
+    drawFigure(g, kp.x, kp.y, GK_SC, kp.rot, { look: gkInfo.look, kit: gT.gkKit, shorts: '#1C1F26', sock: gT.gkKit, gk: true, mouth: A && A.t > 0.5 ? 6.4 : 5.4 }, kp.J, 'front');
+    // 수비 구역 선택
+    if (this.phase === 'pick') {
+      const cw = PKW / 3, rh = PKH / 2;
+      for (let r = 0; r < 2; r++) for (let c = 0; c < 3; c++) {
+        const x = PKG.x0 + c * cw + 2, y = PKG.y0 + r * rh + 2, sel = this.zone.c === c && this.zone.r === r;
+        g.fillStyle = sel ? 'rgba(200,240,74,.32)' : 'rgba(15,26,23,.22)';
+        g.strokeStyle = sel ? '#C8F04A' : 'rgba(200,240,74,.6)'; g.lineWidth = sel ? 2.5 : 1.5;
+        g.beginPath(); rrPath(g, x, y, cw - 4, rh - 4, 7); g.fill(); g.stroke();
       }
     }
     if (bvis) { g.fillStyle = 'rgba(0,0,0,.3)'; g.beginPath(); g.ellipse(bx + 2, Math.max(by + br * 0.8, shy), br * 1.05, br * 0.32, 0, 0, Math.PI * 2); g.fill(); }
@@ -557,7 +628,6 @@ class Shootout {
       if (A && A.t > 0.55) { drawFigure(g, kx, py, ksc, 0, P, J, 'back'); drawBallNow(); }
       else { drawBallNow(); drawFigure(g, kx, py, ksc, 0, P, J, 'back'); }
     } else drawBallNow();
-    if (inNet) { /* 그물 안 공 위로 그물 선 살짝 */ g.strokeStyle = 'rgba(255,255,255,.25)'; g.lineWidth = 1; g.beginPath(); g.moveTo(bx - br - 2, by); g.lineTo(bx + br + 2, by); g.moveTo(bx, by - br - 2); g.lineTo(bx, by + br + 2); g.stroke(); }
     // 조준점
     if (this.phase === 'aim') {
       const Aw = this.wobbleAmp(info), tt = this.t;
