@@ -78,7 +78,16 @@ function autoEntry(code, style) {
 }
 function aiTactic(code) {
   const style = TEAM_STYLE[code] || '점유형';
-  return { style, formation: U.pick(STYLE_FORM[style]) };
+  // 스타일에 맞는 포메이션 중 우리 선수들로 가장 잘 맞는 것 (주전이 벤치에 앉지 않게)
+  const pool = TEAMS[code].players.map((_, i) => i);
+  let best = null, bs = -1;
+  for (const f of STYLE_FORM[style]) {
+    const st = autoLineup(code, pool, f, null, 0, style).starters, field = st.map((i) => playerInfo(code, i)).filter((p) => !p.isGK);
+    const avg = field.reduce((a, p) => a + p.ovr, 0) / field.length;
+    const s = avg + teamFit(code, st, f, style) * 0.3 + Math.random() * 0.3;
+    if (s > bs) { bs = s; best = f; }
+  }
+  return { style, formation: best };
 }
 // slotted: starters의 필드 선수 순서 = 포메이션 자리 순서 → 자리별 역할과 포지션 비교
 function slotMismatch(formation, field) {
