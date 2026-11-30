@@ -27,7 +27,7 @@ const STYLES = {
   '밀집수비': { desc: '라인을 내리고 좁게 서서 골문 앞을 단단히.', key: 'def', line: -.2, width: .78, press: 1, pressDist: 4, fwd: .4, safe: .15, shoot: -.02, drib: 1, lob: 1.2, wing: 0, tempo: .9, mv: { sup: 1, run: 1.1, third: .25, ovl: .2, wide: 0, chk: .6, lay: .3, trans: 'run', retreat: 1 } },
   '피보 플레이': { desc: '최전방 피보에게 공을 붙이고 2선이 달려듦.', key: 'sho', line: 0, width: 1, press: 1, pressDist: 7, fwd: .4, safe: .12, shoot: -.06, drib: .9, lob: 1, wing: 0, tempo: .9, pivot: .25, mv: { sup: 1, run: .8, third: .4, ovl: .3, wide: .5, chk: .8, lay: 1, trans: 'mid' } },
   '하프 압박': { desc: '하프라인 근처에서 2명이 압박, 뒤는 단단히.', key: 'def', line: -.04, width: .9, press: 2, pressDist: 8, pressZone: 26, fwd: .35, safe: .15, shoot: 0, drib: 1, lob: 1, wing: 0, tempo: .9, mv: { sup: 1, run: 1, third: .35, ovl: .4, wide: .5, chk: .9, lay: .4, trans: 'mid' } },
-  '빠른 원터치': { desc: '짧고 빠른 패스로 템포를 끌어올림.', key: 'pas', line: .05, width: 1, press: 1, pressDist: 7, fwd: .35, safe: .15, shoot: .02, drib: .6, lob: .6, wing: 0, tempo: .7, mv: { sup: .8, run: 1.1, third: .6, ovl: .4, wide: .5, chk: 1.2, lay: .4, trans: 'mid' } },
+  '빠른 원터치': { desc: '짧고 빠른 패스로 템포를 끌어올림.', key: 'pas', line: .05, width: 1, press: 1, pressDist: 7, fwd: .35, safe: .15, shoot: .02, drib: .6, lob: .6, wing: 0, tempo: .8, mv: { sup: .8, run: 1.1, third: .6, ovl: .4, wide: .5, chk: 1.2, lay: .4, trans: 'mid' } },
 };
 // mv = 공 없는 동료 움직임 성향
 //   sup 지원 거리 배율 · run 침투 빈도 · third 서드맨 런 확률 · ovl 오버/언더래핑 · wide 반대편 측면 폭(0~1)
@@ -173,12 +173,27 @@ class Match {
     if (p.tr.has('드리블 마술사')) turn += 1;
     return { turn, acc };
   }
+  // ───── 능력치 → 몸놀림 (평균 선수 ≈ 예전 값, 잘할수록 빠름) ─────
+  // 출발 가속: 속도 능력치 (60 → 0.87배, 76 → 1배, 90 → 1.11배)
+  accMul(p) { return p.isGK ? 1 : U.clamp(1 + (this.stat(p, 'spd') - 76) * 0.008, 0.82, 1.16); }
+  // 급하게 방향 꺾을 때 가속: 드리블(민첩) 능력치 (60 → 0.89배, 90 → 1.22배)
+  cutMul(p) { return p.isGK ? 1 : U.clamp(1 + (this.stat(p, 'drb') - 70) * 0.011, 0.85, 1.25); }
+  // 공 없이 몸 돌리는 속도(rad/s): 드리블(민첩) 능력치 (60 → 10, 80 → 12, 90 → 13)
+  turnRate(p) { return p.isGK ? 12 : U.clamp(10 + (this.stat(p, 'drb') - 60) * 0.1, 9.5, 14); }
+  // 공 받고 다음 동작까지 걸리는 시간: 드리블(볼 컨트롤) 능력치 (60 → 0.24초, 75 → 0.18초, 90 → 0.12초), 원터치 특성은 0초
+  firstTouch(p) { return p.tr.has('원터치') ? 0 : p.isGK ? 0.15 : U.clamp(0.24 - (this.stat(p, 'drb') - 60) * 0.004, 0.08, 0.26); }
+  // 패스 공 속도: 패스 능력치 (60 → 0.88배, 80 → 1배, 90 → 1.06배)
+  passVel(p) { return U.clamp(0.88 + (this.stat(p, 'pas') - 60) * 0.006, 0.86, 1.08); }
+  // 공 몰 때 최고 속도: 드리블 능력치 (60 → 0.88배, 78 → 0.92배, 90 → 0.95배)
+  carryMul(p) { return U.clamp(0.88 + (this.stat(p, 'drb') - 60) * 0.0024, 0.87, 0.96); }
+  // 달리기 게이지 닳는 속도: 체력(피지컬) 능력치 (60 → 1.14배, 76 → 1배, 90 → 0.87배)
+  sprDrain(p) { return U.clamp(1 + (76 - this.stat(p, 'sta')) * 0.009, 0.82, 1.2); }
   maxSpd(p, sprinting) {
     let v = p.isGK ? 4.6 : 4.6 + (p.s.spd - 60) * 0.045;
     v *= this.lvOf(p.t).speedMul;
     if (p.stam < 50) v *= 0.9;
     if (sprinting) v *= 1.33 * (p.tr.has('스피드스타') ? 1.03 : 1);
-    if (this.ball.owner === p) v *= 0.92;
+    if (this.ball.owner === p) v *= p.isGK ? 0.92 : this.carryMul(p);
     if (this.practice && p.t.i === 1) v *= 0.7;
     if (p.tr.has('측면 돌파') && this.ball.owner === p && (p.y < 4 || p.y > 18)) v *= 1.03;
     if (p.isGK && p.diving) v = (5.2 + p.s.rea / 100 * 1.4) * (this.ball.shot ? SHOT_MUL : 1);
@@ -594,7 +609,7 @@ class Match {
     ang += U.randn() * err * Math.PI / 180;
     let v, vz = 0;
     if (lob) { vz = 4.2 + d * 0.09; const fl = 2 * vz / 9.8; v = Math.min(22, d / (fl * 1.12)); }
-    else v = Math.min(32, PASS_MUL * Math.sqrt(5 * 5 + 2 * FR * d));
+    else v = Math.min(32, PASS_MUL * Math.sqrt(5 * 5 + 2 * FR * d) * (p.isGK ? 1 : this.passVel(p)));
     if (p.isGK && p.hands && !lob) v = Math.min(v, 22);
     v *= 1 + U.randn() * 0.035 * Math.min(2, err / 3);
     this.kick(p, Math.cos(ang) * v, Math.sin(ang) * v, vz, 'pass', target);
@@ -743,7 +758,8 @@ class Match {
     }
     const d = U.dist(p.x, p.y, b.x, b.y);
     const ok = !c.hands && d <= this.tackleRange(p) && this.isFront(p, c);
-    const pr = 0.55 + this.lvOf(p.t).tk + (this.stat(p, 'def') - this.stat(c, 'drb')) / 150 - this.stackAdd([c.tr.has('몸싸움 장사') ? 0.04 : 0, c.tr.has('탈압박') ? 0.035 : 0, c.tr.has('드리블 마술사') ? 0.03 : 0].filter((x) => x)) + (b.gap - 0.45) * 0.6;
+    // 몸싸움: 피지컬 차이 30점 → 성공 확률 10%p
+    const pr = 0.55 + this.lvOf(p.t).tk + (this.stat(p, 'def') - this.stat(c, 'drb')) / 150 + (c.isGK || p.isGK ? 0 : (this.stat(p, 'sta') - this.stat(c, 'sta')) / 300) - this.stackAdd([c.tr.has('몸싸움 장사') ? 0.04 : 0, c.tr.has('탈압박') ? 0.035 : 0, c.tr.has('드리블 마술사') ? 0.03 : 0].filter((x) => x)) + (b.gap - 0.45) * 0.6;
     if (ok && Math.random() < U.clamp(pr, 0.08, 0.95)) {
       const ad = a + (Math.random() < .5 ? 1 : -1) * (0.5 + Math.random() * 0.8);
       const sp = 3 + Math.random() * 2.5;
@@ -1533,7 +1549,7 @@ class Match {
       const sprinting = want && !p.glock && p.gauge > 0;
       p.sprinting = sprinting;
       const iron = p.tr.has('강철 체력');
-      if (sprinting) { p.gauge -= dt * 0.15 * (iron ? 0.65 : 1); if (p.gauge <= 0) { p.gauge = 0; p.glock = true; } }
+      if (sprinting) { p.gauge -= dt * 0.15 * (iron ? 0.65 : 1) * (p.isGK ? 1 : this.sprDrain(p)); if (p.gauge <= 0) { p.gauge = 0; p.glock = true; } }
       else p.gauge = Math.min(1, p.gauge + dt * 0.15 * (iron ? 1.2 : 1) * (0.4 + p.stam / 160));
       const sp0 = Math.hypot(p.vx, p.vy);
       if (!p.isGK) {
@@ -1547,7 +1563,9 @@ class Match {
       const vmax = this.maxSpd(p, sprinting);
       const dvx = mx * vmax - p.vx, dvy = my * vmax - p.vy, dv = Math.hypot(dvx, dvy);
       const ag = b.owner === p && !p.isGK ? this.dribAgil(p) : null;
-      const acc = (p.isGK ? (p.diving && this.ball.shot ? 22 * SHOT_MUL * 2 : 22) : 16) * (sprinting && p.tr.has('스피드스타') ? 1.15 : 1) * (ag ? ag.acc : 1) * dt;
+      // 꺾는 방향(원하는 속도와 지금 속도가 60도 넘게 다름)이면 민첩성 배율
+      const cut = !p.isGK && sp0 > 1.5 && (mx * p.vx + my * p.vy) < Math.hypot(mx, my) * sp0 * 0.5;
+      const acc = (p.isGK ? (p.diving && this.ball.shot ? 22 * SHOT_MUL * 2 : 22) : 16 * this.accMul(p) * (cut ? this.cutMul(p) : 1)) * (sprinting && p.tr.has('스피드스타') ? 1.15 : 1) * (ag ? ag.acc : 1) * dt;
       if (dv > acc) { p.vx += dvx / dv * acc; p.vy += dvy / dv * acc; } else { p.vx += dvx; p.vy += dvy; }
       p.x += p.vx * dt; p.y += p.vy * dt;
       const sp = Math.hypot(p.vx, p.vy);
@@ -1556,7 +1574,7 @@ class Match {
       else if (sp > 0.4) tf = Math.atan2(p.vy, p.vx);
       else if (b.owner !== p && !(p === this.ctrl && !this.auto)) tf = Math.atan2(b.y - p.y, b.x - p.x);
       if (tf != null) {
-        const turn = (ag ? ag.turn : 12) * dt;
+        const turn = (ag ? ag.turn : this.turnRate(p)) * dt;
         const da = U.angDiff(tf, p.face);
         p.face += U.clamp(da, -turn, turn);
       }
@@ -1570,8 +1588,10 @@ class Match {
         const a = ps[i], c = ps[j];
         const dx = c.x - a.x, dy = c.y - a.y, d = Math.hypot(dx, dy);
         if (d < 0.72 && d > 0.001) {
-          const push = (0.72 - d) / 2;
-          a.x -= dx / d * push; a.y -= dy / d * push; c.x += dx / d * push; c.y += dy / d * push;
+          // 부딪히면 피지컬 약한 쪽이 더 밀림 (60 대 90이면 약 45:55)
+          const wa = a.isGK ? 1.35 : 0.6 + a.s.sta / 100, wc = c.isGK ? 1.35 : 0.6 + c.s.sta / 100, ov = 0.72 - d;
+          const pa = ov * wc / (wa + wc), pc = ov * wa / (wa + wc);
+          a.x -= dx / d * pa; a.y -= dy / d * pa; c.x += dx / d * pc; c.y += dy / d * pc;
         }
       }
     }
@@ -1741,7 +1761,7 @@ class Match {
     b.owner = p; b.z = 0; b.vz = 0; b.shot = null; b.wasShot = false; b.tested.clear();
     for (const q of this.ps) q.recv = null;
     b.last = p; b.target = null; b.passer = null;
-    p.ctl = p.tr.has('원터치') ? 0 : 0.15;
+    p.ctl = this.firstTouch(p);
     p.carryT = 0; p.runT = 0; p.runK = null;
     const lv = this.lvOf(p.t);
     p.decT = lv.react * (0.6 + Math.random() * 0.6) * STYLES[p.t.style].tempo + p.ctl;
