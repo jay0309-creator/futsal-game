@@ -102,6 +102,33 @@ function fit() {
 }
 
 let lastTs = 0, acc = 0;
+// 화면 보간: 게임 계산(1초 60번) 사이의 위치를 이어서 그림.
+// 120Hz 화면이나 프레임 타이밍이 어긋날 때 같은 장면이 두 번 나오거나 한 장면을 건너뛰어 덜컥거리던 것을 없앰
+const Lerp = {
+  keep: [],
+  save(m) {
+    for (const p of m.ps) { p._px = p.x; p._py = p.y; }
+    const b = m.ball; b._px = b.x; b._py = b.y; b._pz = b.z || 0;
+  },
+  draw(m, a, ts) {
+    const kp = this.keep, b = m.ball; kp.length = 0;
+    for (const p of m.ps) {
+      if (p._px == null) continue;
+      const dx = p.x - p._px, dy = p.y - p._py;
+      if (dx * dx + dy * dy > 4) continue; // 순간이동(재개 배치 등)은 보간하지 않음
+      kp.push(p, p.x, p.y); p.x = p._px + dx * a; p.y = p._py + dy * a;
+    }
+    let bs = null;
+    if (b._px != null) {
+      const dx = b.x - b._px, dy = b.y - b._py;
+      if (dx * dx + dy * dy <= 4) { bs = [b.x, b.y, b.z]; b.x = b._px + dx * a; b.y = b._py + dy * a; b.z = b._pz + ((b.z || 0) - b._pz) * a; }
+    }
+    try { App.ren.draw(m, ts); } finally {
+      for (let i = 0; i < kp.length; i += 3) { kp[i].x = kp[i + 1]; kp[i].y = kp[i + 2]; }
+      if (bs) { b.x = bs[0]; b.y = bs[1]; b.z = bs[2]; }
+    }
+  },
+};
 function loop(ts) {
   requestAnimationFrame(loop);
   const dt = Math.min(0.1, (ts - lastTs) / 1000 || 0);
@@ -113,10 +140,10 @@ function loop(ts) {
     if (!m.auto) m.input = Input.read();
     acc += dt * App.speed;
     let n = 0;
-    while (acc >= 1 / 60 && n < 10) { m.step(1 / 60); acc -= 1 / 60; n++; }
+    while (acc >= 1 / 60 && n < 10) { Lerp.save(m); m.step(1 / 60); acc -= 1 / 60; n++; }
     if (n >= 10) acc = 0;
     App.handleEvents(ts);
-    App.ren.draw(m, ts);
+    Lerp.draw(m, U.clamp(acc * 60, 0, 1), ts);
     App.hudT = (App.hudT || 0) + dt;
     if (App.hudT > 0.1) { App.hudT = 0; App.updHud(); }
   } else if (App.scene === 'pk' && App.sh) {

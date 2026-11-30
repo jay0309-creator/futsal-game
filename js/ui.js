@@ -783,10 +783,15 @@ const App = {
   drawReplay(dt, ts) {
     const r = this.rep; if (!r) return;
     r.t += dt * 30 * 0.6;
-    const i = Math.min(r.fr.length - 1, Math.floor(r.t));
-    const f = r.fr[i], m = this.match;
-    const ps = f.ps.map((q) => Object.assign(Object.create(q.ref), { x: q.x, y: q.y, face: q.face, run: q.run, state: q.state, vx: q.vx, vy: q.vy, slide: q.slide, dive: q.dive }));
-    const ball = Object.assign(Object.create(m.ball), f.b, { owner: null });
+    const i = Math.min(r.fr.length - 1, Math.floor(r.t)), j = Math.min(r.fr.length - 1, i + 1), a = U.clamp(r.t - i, 0, 1);
+    const f = r.fr[i], f2 = r.fr[j], m = this.match;
+    // 기록 장면 사이를 이어서 그림 (리플레이도 뚝뚝 끊기지 않게)
+    const ps = f.ps.map((q, k) => {
+      const n = f2.ps[k], ok = n && n.ref === q.ref && Math.abs(n.x - q.x) + Math.abs(n.y - q.y) < 3;
+      return Object.assign(Object.create(q.ref), { x: ok ? q.x + (n.x - q.x) * a : q.x, y: ok ? q.y + (n.y - q.y) * a : q.y, face: q.face, run: q.run, state: q.state, vx: q.vx, vy: q.vy, slide: q.slide, dive: q.dive });
+    });
+    const bb = f.b, nb = f2.b, bok = Math.abs(nb.x - bb.x) + Math.abs(nb.y - bb.y) < 4;
+    const ball = Object.assign(Object.create(m.ball), bb, { owner: null }, bok ? { x: bb.x + (nb.x - bb.x) * a, y: bb.y + (nb.y - bb.y) * a, z: (bb.z || 0) + ((nb.z || 0) - (bb.z || 0)) * a } : null);
     const rm = { ps, ball, auto: true, ctrl: null, chg: null, phase: 'replay', rs: null, previewPass: () => null, openMates: () => [] };
     const s = 22;
     this.ren.setView(s, 422 - r.cx * s, 205 - r.cy * s);

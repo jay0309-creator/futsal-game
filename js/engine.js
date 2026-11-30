@@ -183,8 +183,9 @@ class Match {
   cutMul(p) { return p.isGK ? 1 : U.clamp(1 + (this.stat(p, 'drb') - 70) * 0.011, 0.85, 1.25); }
   // 공 없이 몸 돌리는 속도(rad/s): 드리블(민첩) 능력치 (60 → 10, 80 → 12, 90 → 13)
   turnRate(p) { return p.isGK ? 12 : U.clamp(10 + (this.stat(p, 'drb') - 60) * 0.1, 9.5, 14); }
-  // 공 받고 다음 동작까지 걸리는 시간: 드리블(볼 컨트롤) 능력치 (60 → 0.24초, 75 → 0.18초, 90 → 0.12초), 원터치 특성은 0초
-  firstTouch(p) { return p.tr.has('원터치') ? 0 : p.isGK ? 0.15 : U.clamp(0.24 - (this.stat(p, 'drb') - 60) * 0.004, 0.08, 0.26); }
+  // 공 받고 다음 동작까지 걸리는 시간: 드리블(볼 컨트롤) 능력치 (60 → 0.21초, 70 → 0.18초, 80 → 0.15초, 90 → 0.12초), 원터치 특성은 0초
+  // (한 박자 늦게 나가는 느낌이 들어 0.24~0.12초 → 0.21~0.12초로 좁힘)
+  firstTouch(p) { return p.tr.has('원터치') ? 0 : p.isGK ? 0.15 : U.clamp(0.21 - (this.stat(p, 'drb') - 60) * 0.003, 0.08, 0.21); }
   // 패스 공 속도: 패스 능력치 (60 → 0.88배, 80 → 1배, 90 → 1.06배)
   passVel(p) { return U.clamp(0.88 + (this.stat(p, 'pas') - 60) * 0.006, 0.86, 1.08); }
   // 공 몰 때 최고 속도: 드리블 능력치 (60 → 0.88배, 78 → 0.92배, 90 → 0.95배)
@@ -772,7 +773,7 @@ class Match {
       b.owner = null; b.vx = Math.cos(ad) * sp; b.vy = Math.sin(ad) * sp; b.vz = 0;
       b.last = p; b.passer = b.target = b.shot = null; b.tested.clear(); b.kt = 0;
       p.state = 'frz'; p.st = 0.6;
-      c.state = 'stum'; c.st = 0.45; c.kcd = 0.45; c.carryT = 0;
+      c.state = 'stum'; c.st = 0.35; c.kcd = 0.35; c.carryT = 0; // 뺏긴 쪽 비틀거림 (0.45 → 0.35초)
       this.stats.tackles[p.t.i]++; this.pst(p).tk++;
       this.ev.push({ type: 'tackle', ok: true, team: p.t.i, x: b.x, y: b.y, name: p.name });
     } else {
@@ -1605,7 +1606,9 @@ class Match {
       const ag = b.owner === p && !p.isGK ? this.dribAgil(p) : null;
       // 꺾는 방향(원하는 속도와 지금 속도가 60도 넘게 다름)이면 민첩성 배율
       const cut = !p.isGK && sp0 > 1.5 && (mx * p.vx + my * p.vy) < Math.hypot(mx, my) * sp0 * 0.5;
-      const acc = (p.isGK ? (p.diving && this.ball.shot ? 22 * SHOT_MUL * 2 : 22) : 16 * this.accMul(p) * (cut ? this.cutMul(p) : 1)) * (sprinting && p.tr.has('스피드스타') ? 1.15 : 1) * (ag ? ag.acc : 1) * dt;
+      // 내가 조작하는 선수는 능력치 배율 폭을 3/4로 줄여 손에 덜 굼뜨게 (느린 선수 0.82 → 0.87배, 빠른 선수 1.16 → 1.12배)
+      const uk = p === this.ctrl && !this.auto ? 0.75 : 1;
+      const acc = (p.isGK ? (p.diving && this.ball.shot ? 22 * SHOT_MUL * 2 : 22) : 16 * (1 + (this.accMul(p) - 1) * uk) * (cut ? 1 + (this.cutMul(p) - 1) * uk : 1)) * (sprinting && p.tr.has('스피드스타') ? 1.15 : 1) * (ag ? ag.acc : 1) * dt;
       if (dv > acc) { p.vx += dvx / dv * acc; p.vy += dvy / dv * acc; } else { p.vx += dvx; p.vy += dvy; }
       p.x += p.vx * dt; p.y += p.vy * dt;
       const sp = Math.hypot(p.vx, p.vy);
@@ -1883,7 +1886,7 @@ class Match {
       }
       this.rs = { type, t, x, y, taker, t0: 0, ready: false };
       if (t.i === 0 && !this.auto) this.setCtrl(taker);
-      for (const p of this.ps) p.aiT = 0;
+      for (const p of this.ps) p.aiT = Math.random() * 0.1; // 다음 판단을 0.1초에 나눠서 (한 프레임에 몰리지 않게)
     }
     this.sfx('whistle');
     this.ev.push({ type: 'restart', kind: type, team: t.i });
@@ -1972,7 +1975,7 @@ class Match {
       }
       const fs = t.players.filter((p) => !p.isGK).map((p) => p.slot);
       if (new Set(fs).size !== fs.length) this.assignSlots(t);
-      for (const p of t.players) p.aiT = 0;
+      for (const p of t.players) p.aiT = Math.random() * 0.1;
     }
     this.ps = this.all();
   }
