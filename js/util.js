@@ -70,6 +70,7 @@ function playerInfo(code, idx) {
   };
 }
 function playerOvr(r) {
+  if (r[9] != null) return r[9]; // 종합 능력치: EA SPORTS FC 27 기준 고정값
   const W = { DF: [.20, .05, .15, 0, .45, .15], MF: [.15, .20, .30, .10, .10, .15], FW: [.25, .25, .10, .30, 0, .10], GK: [.5, .35, .15] };
   const w = W[r[0]];
   return Math.round(r[2].reduce((a, v, i) => a + v * w[i], 0));
