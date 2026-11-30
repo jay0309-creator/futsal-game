@@ -148,6 +148,12 @@ class Renderer {
       g.lineTo(cx + Math.cos(a + 2.3) * 4, cy + Math.sin(a + 2.3) * 4);
       g.lineTo(cx + Math.cos(a - 2.3) * 4, cy + Math.sin(a - 2.3) * 4); g.fill();
     }
+    // 받기 좋은 동료 (패스길 열림 + 주변 빔): 발밑 작은 링
+    if (user) {
+      g.save(); g.strokeStyle = 'rgba(200,240,74,.7)'; g.lineWidth = 2;
+      for (const q of m.openMates()) { g.beginPath(); g.arc(this.X(q.x), this.Y(q.y), 0.68 * s, 0, 7); g.stroke(); }
+      g.restore();
+    }
     // 지금 패스하면 받을 동료 (발밑 점선 원)
     const pv = m.previewPass();
     if (pv && user) {

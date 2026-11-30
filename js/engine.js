@@ -20,32 +20,36 @@ const FORMATIONS = {
   '1-1-2': { label: '공격', slots: [[.16, .42, .5], [.3, .58, .5], [.48, .82, .28], [.48, .82, .72]] },
 };
 const STYLES = {
-  '점유형': { desc: '짧은 패스로 공을 오래 가지며 빈틈을 만들고, 기회가 나면 슛.', key: 'pas', line: 0, width: 1, press: 1, pressDist: 7, fwd: .25, safe: .25, shoot: -.06, drib: .7, lob: .5, wing: 0, tempo: 1.25 },
-  '역습형': { desc: '내려서 기다리다 공을 뺏으면 빠르게 앞으로.', key: 'spd', line: -.1, width: .95, press: 1, pressDist: 5, fwd: .55, safe: .1, shoot: -.03, drib: 1.2, lob: 1.4, wing: 0, tempo: .7, counter: 1 },
-  '전방압박': { desc: '2~3명이 높은 곳에서 공 가진 상대를 바로 압박.', key: 'sta', line: .12, width: 1, press: 2, pressDist: 10, fwd: .4, safe: .15, shoot: 0, drib: 1, lob: 1, wing: 0, tempo: .9 },
-  '측면공격': { desc: '좌우로 넓게 벌려 측면 돌파와 크로스로 공격.', key: 'drb', line: .02, width: 1.2, press: 1, pressDist: 7, fwd: .35, safe: .15, shoot: .02, drib: 1.1, lob: 1.1, wing: .25, tempo: 1 },
-  '밀집수비': { desc: '라인을 내리고 좁게 서서 골문 앞을 단단히.', key: 'def', line: -.2, width: .78, press: 1, pressDist: 4, fwd: .4, safe: .15, shoot: -.02, drib: 1, lob: 1.2, wing: 0, tempo: .9 },
-  '피보 플레이': { desc: '최전방 피보에게 공을 붙이고 2선이 달려듦.', key: 'sho', line: 0, width: 1, press: 1, pressDist: 7, fwd: .45, safe: .1, shoot: 0, drib: .9, lob: 1.2, wing: 0, tempo: 1, pivot: .35 },
-  '하프 압박': { desc: '하프라인 근처에서 2명이 압박, 뒤는 단단히.', key: 'def', line: -.04, width: .9, press: 2, pressDist: 8, pressZone: 26, fwd: .35, safe: .15, shoot: 0, drib: 1, lob: 1, wing: 0, tempo: .9 },
-  '빠른 원터치': { desc: '짧고 빠른 패스로 템포를 끌어올림.', key: 'pas', line: .05, width: 1, press: 1, pressDist: 7, fwd: .35, safe: .2, shoot: .02, drib: .6, lob: .6, wing: 0, tempo: .45 },
+  '점유형': { desc: '짧은 패스로 공을 오래 가지며 빈틈을 만들고, 기회가 나면 슛.', key: 'pas', line: 0, width: 1, press: 1, pressDist: 7, fwd: .25, safe: .25, shoot: -.06, drib: .7, lob: .5, wing: 0, tempo: 1.1, mv: { sup: .85, run: .95, third: .55, ovl: .4, wide: 1, chk: 1.2, lay: .4, trans: 'wide' } },
+  '역습형': { desc: '내려서 기다리다 공을 뺏으면 빠르게 앞으로.', key: 'spd', line: -.05, width: .95, press: 1, pressDist: 6, fwd: .5, safe: .1, shoot: .05, drib: 1, lob: 1.1, wing: 0, tempo: .8, counter: 1, mv: { sup: 1.1, run: 1.1, third: .3, ovl: .25, wide: 0, chk: .6, lay: .3, trans: 'run', retreat: 1 } },
+  '전방압박': { desc: '2~3명이 높은 곳에서 공 가진 상대를 바로 압박.', key: 'sta', line: .06, width: 1, press: 2, pressDist: 9, fwd: .4, safe: .15, shoot: 0, drib: 1, lob: 1, wing: 0, tempo: .9, mv: { sup: 1, run: 1.1, third: .4, ovl: .4, wide: .5, chk: 1, lay: .4, trans: 'run', gegen: 1 } },
+  '측면공격': { desc: '좌우로 넓게 벌려 측면 돌파와 크로스로 공격.', key: 'drb', line: .02, width: 1.2, press: 1, pressDist: 7, fwd: .35, safe: .15, shoot: 0, drib: 1.1, lob: 1.1, wing: .25, tempo: 1, mv: { sup: 1, run: 1, third: .3, ovl: 1, wide: 1, chk: .8, lay: .3, trans: 'mid' } },
+  '밀집수비': { desc: '라인을 내리고 좁게 서서 골문 앞을 단단히.', key: 'def', line: -.2, width: .78, press: 1, pressDist: 4, fwd: .4, safe: .15, shoot: -.02, drib: 1, lob: 1.2, wing: 0, tempo: .9, mv: { sup: 1, run: 1.1, third: .25, ovl: .2, wide: 0, chk: .6, lay: .3, trans: 'run', retreat: 1 } },
+  '피보 플레이': { desc: '최전방 피보에게 공을 붙이고 2선이 달려듦.', key: 'sho', line: 0, width: 1, press: 1, pressDist: 7, fwd: .4, safe: .12, shoot: -.06, drib: .9, lob: 1, wing: 0, tempo: .9, pivot: .25, mv: { sup: 1, run: .8, third: .4, ovl: .3, wide: .5, chk: .8, lay: 1, trans: 'mid' } },
+  '하프 압박': { desc: '하프라인 근처에서 2명이 압박, 뒤는 단단히.', key: 'def', line: -.04, width: .9, press: 2, pressDist: 8, pressZone: 26, fwd: .35, safe: .15, shoot: 0, drib: 1, lob: 1, wing: 0, tempo: .9, mv: { sup: 1, run: 1, third: .35, ovl: .4, wide: .5, chk: .9, lay: .4, trans: 'mid' } },
+  '빠른 원터치': { desc: '짧고 빠른 패스로 템포를 끌어올림.', key: 'pas', line: .05, width: 1, press: 1, pressDist: 7, fwd: .35, safe: .15, shoot: .02, drib: .6, lob: .6, wing: 0, tempo: .7, mv: { sup: .8, run: 1.1, third: .6, ovl: .4, wide: .5, chk: 1.2, lay: .4, trans: 'mid' } },
 };
+// mv = 공 없는 동료 움직임 성향
+//   sup 지원 거리 배율 · run 침투 빈도 · third 서드맨 런 확률 · ovl 오버/언더래핑 · wide 반대편 측면 폭(0~1)
+//   chk 체크 무브 · lay 피보가 공 잡으면 주변으로 달려드는 정도 · trans 공 뺏은 직후(run 질주 / wide 벌리기 / mid)
+//   gegen 공 뺏기면 3초 역압박 · retreat 공 뺏기면 빠른 복귀
 const ORDERS = { attack: '전원 공격', keep: '볼 돌리기', press: '전방 압박', drop: '라인 내리기' };
 // 세부 지시 (AI가 공 가졌을 때): 패스 거리 · 슛 빈도
 const PASS_LEN = { short: '짧게', mid: '중간', long: '길게' };
 const SHOT_FREQ = { low: '아껴서', mid: '보통', high: '많이' };
 // 난이도 7단계: 상대가 강해지는 건 주로 반응·판단(react)과 압박·태클(tackleRate, pressN/pressD)
 const LEVELS = [null,
-  { react: .58, passErr: 1.35, tackleRate: 0.78, pressN: 0, pressD: -2, speedMul: .96, shoot: .06, gk: -.08, tk: -0.04, sprD: 5 },
-  { react: .47, passErr: 1.2, tackleRate: 1.23, pressN: 0, pressD: -1, speedMul: .98, shoot: .03, gk: -.04, tk: 0.02, sprD: 4 },
-  { react: .38, passErr: 1.08, tackleRate: 1.76, pressN: 0, pressD: 0, speedMul: .99, shoot: .01, gk: -.01, tk: 0.08, sprD: 3 },
-  { react: .31, passErr: 1.0, tackleRate: 2.34, pressN: 0, pressD: 1, speedMul: 1, shoot: 0, gk: 0, tk: 0.12, sprD: 2 },
-  { react: .25, passErr: .93, tackleRate: 3.06, pressN: 1, pressD: 2, speedMul: 1.01, shoot: -.02, gk: .02, tk: 0.16, sprD: 1.5 },
-  { react: .2, passErr: .86, tackleRate: 3.77, pressN: 1, pressD: 3, speedMul: 1.02, shoot: -.03, gk: .04, tk: 0.2, sprD: 1 },
-  { react: .16, passErr: .8, tackleRate: 4.42, pressN: 1, pressD: 4, speedMul: 1.03, shoot: -.04, gk: .06, tk: 0.24, sprD: 0.6 },
+  { react: .58, passErr: 1.35, tackleRate: 0.78, pressN: 0, pressD: -2, speedMul: .96, shoot: .06, gk: -.08, tk: -0.04, sprD: 5, iq: .3 },
+  { react: .47, passErr: 1.2, tackleRate: 1.23, pressN: 0, pressD: -1, speedMul: .98, shoot: .03, gk: -.04, tk: 0.02, sprD: 4, iq: .45 },
+  { react: .38, passErr: 1.08, tackleRate: 1.76, pressN: 0, pressD: 0, speedMul: .99, shoot: .01, gk: -.01, tk: 0.08, sprD: 3, iq: .6 },
+  { react: .31, passErr: 1.0, tackleRate: 2.34, pressN: 0, pressD: 1, speedMul: 1, shoot: 0, gk: 0, tk: 0.12, sprD: 2, iq: .75 },
+  { react: .25, passErr: .93, tackleRate: 3.06, pressN: 1, pressD: 2, speedMul: 1.01, shoot: -.02, gk: .02, tk: 0.16, sprD: 1.5, iq: .85 },
+  { react: .2, passErr: .86, tackleRate: 3.77, pressN: 1, pressD: 3, speedMul: 1.02, shoot: -.03, gk: .04, tk: 0.2, sprD: 1, iq: .93 },
+  { react: .16, passErr: .8, tackleRate: 4.42, pressN: 1, pressD: 4, speedMul: 1.03, shoot: -.04, gk: .06, tk: 0.24, sprD: 0.6, iq: 1 },
 ];
 const MAX_LV = 7;
 // 직접 플레이 때 내 팀 AI 동료 수준 (난이도와 무관하게 고정)
-const MATE_LV = { react: .32, passErr: 1.0, tackleRate: 1.5, pressN: 0, pressD: 0, speedMul: 1, shoot: 0, gk: 0, tk: 0, sprD: 3 };
+const MATE_LV = { react: .32, passErr: 1.0, tackleRate: 1.5, pressN: 0, pressD: 0, speedMul: 1, shoot: 0, gk: 0, tk: 0, sprD: 3, iq: .9 };
 
 // 풋살 박스: 골대 기둥 중심 반지름 6m 사분원 + 직선. f = 자기 골라인에서 거리
 function inBoxF(f, y) {
@@ -223,7 +227,14 @@ class Match {
       else if (b.target) ph = b.target.t === t ? 'att' : 'def';
       else ph = 'loose';
       t.ph = ph;
+      // 공을 뺏은/뺏긴 순간 기록 (전환 움직임) + 이번 공격에서 '똑똑한 움직임'을 쓸 선수 정하기 (난이도 비례)
+      if (ph === 'att' && t.lastPh !== 'att') {
+        t.gainT = this.time;
+        const iq = this.lvOf(t).iq;
+        for (const p of t.players) { p.smart = Math.random() < iq; p.anc = p.slot; p.runT = 0; p.runK = null; }
+      } else if (ph === 'def' && t.lastPh === 'att') t.loseT = this.time;
       if (ph !== 'loose') t.lastPh = ph;
+      if (ph === 'def') for (const p of t.players) p.anc = p.slot;
       const [px, py] = this.predBall(0.35);
       let best = null, bt = 1e9;
       for (const p of t.players) {
@@ -239,6 +250,7 @@ class Match {
         if (S.pressZone && this.fx(t, b.x) > S.pressZone) n = 1;
         if (t.style === '전방압박' && this.fx(t, b.x) > 28) n = 3;
         const lvP = this.lvOf(t); n += lvP.pressN || 0; pd += lvP.pressD || 0;
+        if (S.mv.gegen && this.time - (t.loseT || -9) < 3) { n = Math.max(n, 2); pd = Math.max(pd, 9); } // 뺏기자마자 역압박
         if (t.order === 'press') { n = 3; pd = 12; } else if (t.order === 'drop') { n = 1; pd = 3; }
         // 직접 플레이: 내가 조작하는 선수와 별개로 AI 동료도 압박·자동 태클 (감독 모드처럼)
         const cand = t.players.filter((p) => !p.isGK && p.state === 'ok' && !(t.i === 0 && !this.auto && p === this.ctrl))
@@ -255,16 +267,64 @@ class Match {
           if (d < bd) { bd = d; t.interceptor = p; }
         }
       }
-      t.supporter = null;
-      if (ph === 'att' && b.owner && b.owner.t === t) {
-        let bd = 1e9;
-        for (const p of t.players) {
-          if (p.isGK || p === b.owner) continue;
-          const d = U.dist(p.x, p.y, b.x, b.y);
-          if (d < bd) { bd = d; t.supporter = p; }
-        }
-      }
+      this.attRoles(t);
     }
+  }
+  // ───── 공격 때 역할: 잔류 수비 · 지원 · 최전방 · 반대편 ─────
+  // 잔류 수비 인원: 전원 공격 0명 · 기본 1명 · 라인 내리기 2명
+  restN(t) { return t.order === 'attack' ? 0 : t.order === 'drop' ? 2 : 1; }
+  attRoles(t) {
+    const b = this.ball;
+    t.supporter = null; t.rest = []; t.spear = null; t.weak = null; t.car = null; t.top = null;
+    const ph = t.ph === 'loose' ? t.lastPh : t.ph;
+    if (ph !== 'att') return;
+    this.assignAnchors(t);
+    const car = b.owner && b.owner.t === t ? b.owner : (!b.owner && b.target && b.target.t === t ? b.target : null);
+    t.car = car;
+    if (!car) return;
+    const others = t.players.filter((p) => !p.isGK && p !== car && p.state === 'ok');
+    const F = FORMATIONS[t.formation].slots, af = (p) => F[p.anc] ? F[p.anc][0] + F[p.anc][1] : 1;
+    // 가장 앞 자리 선수 (공 가진 선수 포함): 피보가 공 잡았는지 판단용
+    t.top = t.players.filter((p) => !p.isGK).sort((a, c) => af(c) - af(a) || this.fx(t, c.x) - this.fx(t, a.x))[0] || null;
+    // 잔류 수비: 자리(앵커)가 가장 뒤인 선수부터, 침투 중인 선수는 제외
+    const back = others.filter((p) => !(p.runT > 0)).sort((a, c) => af(a) - af(c) || this.fx(t, a.x) - this.fx(t, c.x));
+    t.rest = back.slice(0, Math.min(this.restN(t), Math.max(0, others.length - 1)));
+    const free = others.filter((p) => !t.rest.includes(p));
+    // 최전방(피보/스트라이커): 가장 앞 자리
+    t.spear = free.slice().sort((a, c) => af(c) - af(a) || this.fx(t, c.x) - this.fx(t, a.x))[0] || null;
+    // 지원: 공에서 가장 가까운 선수 (최전방·침투 중인 선수는 되도록 빼고)
+    let bd = 1e9;
+    for (const p of free) {
+      if (p.runT > 0.4) continue;
+      const d = U.dist(p.x, p.y, car.x, car.y) + (p === t.spear && free.length > 1 ? 6 : 0);
+      if (d < bd) { bd = d; t.supporter = p; }
+    }
+    if (!t.supporter && t.rest.length) t.supporter = t.rest[0];
+    const rem = free.filter((p) => p !== t.supporter && p !== t.spear);
+    if (rem.length) t.weak = rem.sort((a, c) => Math.abs(c.y - b.y) - Math.abs(a.y - b.y))[0];
+  }
+  // 공격 중엔 선수 자리를 '가까운 사람이 맡는' 방식으로 잠깐씩 바꿈 (로테이션·빈자리 메우기). 수비로 바뀌면 원래 자리로
+  assignAnchors(t) {
+    if ((t.ancT || 0) > this.time) return;
+    t.ancT = this.time + 0.25;
+    const ps = t.players.filter((p) => !p.isGK && p.state === 'ok'), n = FORMATIONS[t.formation].slots.length;
+    if (ps.length < 2) return;
+    const A = []; for (let k = 0; k < n; k++) A.push(this.slotPos(t, k));
+    const car = this.ball.owner && this.ball.owner.t === t ? this.ball.owner : null;
+    let best = null, bc = 1e9;
+    const use = new Array(n).fill(false), cur = [];
+    const rec = (i, cost) => {
+      if (cost >= bc) return;
+      if (i === ps.length) { bc = cost; best = cur.slice(); return; }
+      const p = ps[i];
+      for (let k = 0; k < n; k++) {
+        if (use[k]) continue;
+        let c = U.dist(p.x, p.y, A[k][0], A[k][1]) * (p === car ? 2 : 1) + (k !== p.anc ? 2.5 : 0) + (k !== p.slot ? 0.6 : 0);
+        use[k] = true; cur.push(k); rec(i + 1, cost + c); cur.pop(); use[k] = false;
+      }
+    };
+    rec(0, 0);
+    if (best) ps.forEach((p, i) => { p.anc = best[i]; });
   }
   predBall(k) {
     const b = this.ball;
@@ -275,7 +335,7 @@ class Match {
   }
 
   // ───── 사용자 조작 ─────
-  setCtrl(p, allowGK) { if (!p || (p.isGK && !allowGK)) return; if (this.ctrl && this.ctrl !== p) { this.ctrl.mx = 0; this.ctrl.my = 0; this.ctrl.spr = false; } this.ctrl = p; this.lastSwitch = this.time; }
+  setCtrl(p, allowGK) { if (!p || (p.isGK && !allowGK)) return; if (this.ctrl && this.ctrl !== p) { this.ctrl.mx = 0; this.ctrl.my = 0; this.ctrl.spr = false; } if (this.ctrl !== p) { p.runT = 0; p.runK = null; } this.ctrl = p; this.lastSwitch = this.time; }
   nearestMine(excl) {
     const b = this.ball; let best = null, bd = 1e9;
     for (const p of this.teams[0].players) {
@@ -391,6 +451,7 @@ class Match {
         const lob = mode === 'long' ? (this.laneOpen(c, tgt, o) < 0.5 || d > 18) : mode === 'short' ? false : this.laneOpen(c, tgt, o) < 0.3 && d > 10;
         this.passTo(c, tgt, lob, USER_PASS_ERR);
         if (!tgt.isGK) this.setCtrl(tgt); else this.setCtrl(this.nearestMine(c));
+        if (this.ctrl !== c) this.passMove(c, tgt); // 내가 패스한 선수도 AI로 패스 앤 고
       } else { this.passDir(c, aim, mode === 'long' ? 24 : 10, mode === 'long'); this.setCtrl(this.nearestMine(c)); }
     } else {
       let ty;
@@ -476,8 +537,9 @@ class Match {
     const sp = Math.hypot(m.vx, m.vy);
     if (!m.isGK) {
       if (sp > 1.2) cands.push({ vx: m.vx * 0.8, vy: m.vy * 0.8, pref: 0.3 });
-      const dT = Math.hypot(m.tx - m.x, m.ty - m.y);
-      if (m !== this.ctrl && dT > 1.5) cands.push({ vx: (m.tx - m.x) / dT * jog, vy: (m.ty - m.y) / dT * jog, pref: 0.25 });
+      const dT = Math.hypot(m.tx - m.x, m.ty - m.y), running = m.runT > 0 && m !== this.ctrl;
+      // 침투 중인 동료에겐 뛰는 방향 앞으로 (리드 패스)
+      if (m !== this.ctrl && dT > 1.5) cands.push({ vx: (m.tx - m.x) / dT * (running ? this.maxSpd(m, true) * 0.8 : jog), vy: (m.ty - m.y) / dT * (running ? this.maxSpd(m, true) * 0.8 : jog), pref: running ? 0.45 : 0.25, far: running });
       const gx = m.t.dir > 0 ? 44 : 0; let fx = gx - m.x, fy = (11 - m.y) * 0.35; const fl = Math.hypot(fx, fy) || 1;
       cands.push({ vx: fx / fl * jog, vy: fy / fl * jog, pref: -0.1 });
     }
@@ -485,7 +547,7 @@ class Match {
     let best = null, bs = -1e9;
     for (const V of cands) {
       const M = meet(V);
-      if (M.run > 5) continue;
+      if (M.run > (V.far ? 8 : 5)) continue;
       // 받는 선수가 상대보다 먼저 도착하는지 (여유 시간)
       let margin = 9;
       for (const q of o.players) {
@@ -499,7 +561,8 @@ class Match {
     if (lob && p.tr.has('크로스 장인')) { tx = U.lerp(tx, m.x, .2); ty = U.lerp(ty, m.y, .2); }
     m.recv = { x: tx, y: ty, T: this.time + best.M.t, moving: best.M.run > 0.5 };
     this.kickTo(p, tx, ty, lob, lvMul, m);
-    this.passMove(p);
+    this.passMove(p, m);
+    this.thirdMan(p, m, best.M);
   }
   // 패스 받는 선수 이동: 만나는 지점에 도착 시간에 맞춰 달리고, 마지막에 공 쪽으로 미세 조정
   recvMove(p) {
@@ -823,17 +886,22 @@ class Match {
     return [b.x + ux * t, b.y + uy * t];
   }
   formPos(p) {
-    const t = p.t, b = this.ball, S = STYLES[t.style], ord = t.order;
-    const F = FORMATIONS[t.formation].slots[p.slot] || [.3, .6, .5];
+    const t = p.t, ph = t.ph === 'loose' ? (t.lastPh || 'loose') : t.ph;
+    return this.slotPos(t, ph === 'att' && p.anc != null ? p.anc : p.slot);
+  }
+  slotPos(t, k) {
+    const b = this.ball, S = STYLES[t.style], ord = t.order;
+    const F = FORMATIONS[t.formation].slots[k] || [.3, .6, .5];
     const bf = this.fx(t, b.x);
     const ph = t.ph === 'loose' ? (t.lastPh || 'loose') : t.ph; // 루즈볼 땐 직전 모양 유지
     let af, w;
     if (ph === 'att') {
       af = U.clamp(0.42 + bf / 44 * 0.65, 0.4, 1) + (ord === 'attack' ? 0.2 : ord === 'keep' ? -0.05 : 0);
       w = S.width * 1.12; // 아래에서 ws로 조정
+      if (S.mv.trans === 'wide' && this.time - (t.gainT || -9) < 2) w *= 1.12; // 뺏자마자 넓게 벌려 패스길 확보
     } else if (ph === 'def') {
       af = U.clamp(bf / 44 * 0.55 - 0.05 + S.line, 0, 0.7) + (ord === 'drop' ? -0.25 : ord === 'press' ? 0.15 : 0);
-      w = S.width * 0.9 * (ord === 'drop' ? 0.85 : 1);
+      w = Math.min(S.width, 1.05) * 0.9 * (ord === 'drop' ? 0.85 : 1);
     } else { af = U.clamp(bf / 44 * 0.7, 0.1, 0.8); w = S.width; }
     af = U.clamp(af, 0, 1.15);
     // 공격 땐 앞선수는 더 높게, 뒷선수는 조금 낮게 → 세로로 길게
@@ -853,19 +921,7 @@ class Match {
     p.spr = false;
     let [tx, ty] = this.formPos(p);
     if (t.ph === 'att') {
-      const F = FORMATIONS[t.formation].slots[p.slot] || [0, 0, 0];
-      if (p.runT > 0) { tx = p.tx; ty = p.ty; p.spr = p.gauge > 0.2; }
-      else if (t.supporter === p) { [tx, ty] = this.supportPos(p); p.spr = U.dist(p.x, p.y, tx, ty) > 5 && p.gauge > 0.4; }
-      else if (b.owner && b.owner !== p && (F[1] >= 0.75 || p.tr.has('침투 장인'))) {
-        const chance = 0.12 * (p.tr.has('침투 장인') ? 1.5 : 1) * (S.counter ? 1.4 : 1) * (t.order === 'attack' ? 1.5 : 1);
-        if (Math.random() < chance) {
-          let deep = 0;
-          for (const q of o.players) if (!q.isGK) deep = Math.max(deep, this.fx(t, q.x));
-          const f = Math.min(41, Math.max(this.fx(t, p.x) + 2, deep + 3));
-          tx = this.wx(t, f); ty = U.clamp(p.y + (11 - p.y) * 0.4 + U.randn() * 2, 2, 20);
-          p.runT = 1.4 + Math.random() * 0.6; p.spr = true;
-        } else [tx, ty] = this.findSpace(p, tx, ty);
-      } else [tx, ty] = this.findSpace(p, tx, ty);
+      [tx, ty] = p.smart === false ? this.attLegacy(p, tx, ty) : this.attMove(p, tx, ty);
     } else if (t.ph === 'def') {
       if (t.pressers.includes(p) && b.owner) {
         const ogx = t.dir > 0 ? 0 : 44;
@@ -908,6 +964,8 @@ class Match {
         }
       }
     }
+    // 공 뺏긴 직후 빠른 복귀 스타일: 공보다 앞에 있던 선수는 3초간 전력 복귀
+    if (t.ph === 'def' && S.mv.retreat && this.time - (t.loseT || -9) < 3 && !t.pressers.includes(p) && this.fx(t, p.x) > this.fx(t, b.x) - 2) p.spr = p.gauge > 0.25;
     // 동료와 간격
     for (const q of t.players) {
       if (q === p || q.isGK) continue;
@@ -917,6 +975,215 @@ class Match {
     p.tx = U.clamp(tx, 0.3, 43.7); p.ty = U.clamp(ty, 0.3, 21.7);
     // 자리에서 많이 벗어났으면 달려서 대형 회복
     if (!p.spr && U.dist(p.x, p.y, p.tx, p.ty) > 7 && p.gauge > 0.6) p.spr = true;
+  }
+  // ───── 공 없는 공격 움직임 ─────
+  // 예전 방식 (낮은 난이도 상대가 이번 공격에서 '똑똑한 움직임'을 안 쓰기로 뽑혔을 때)
+  attLegacy(p, tx, ty) {
+    const t = p.t, b = this.ball, o = this.other(t), S = STYLES[t.style];
+    const F = FORMATIONS[t.formation].slots[p.anc != null ? p.anc : p.slot] || [0, 0, 0];
+    if (p.runT > 0) { p.spr = p.gauge > 0.2; return [p.tx, p.ty]; }
+    if (t.supporter === p) { const r = this.supportPosOld(p); p.spr = U.dist(p.x, p.y, r[0], r[1]) > 5 && p.gauge > 0.4; return r; }
+    if (b.owner && b.owner !== p && (F[1] >= 0.75 || p.tr.has('침투 장인'))) {
+      const chance = 0.12 * (p.tr.has('침투 장인') ? 1.5 : 1) * (S.counter ? 1.4 : 1) * (t.order === 'attack' ? 1.5 : 1);
+      if (Math.random() < chance) {
+        let deep = 0;
+        for (const q of o.players) if (!q.isGK) deep = Math.max(deep, this.fx(t, q.x));
+        const f = Math.min(41, Math.max(this.fx(t, p.x) + 2, deep + 3));
+        p.runK = 'run';
+        return this.startRun(p, 'run', this.wx(t, f), U.clamp(p.y + (11 - p.y) * 0.4 + U.randn() * 2, 2, 20), 0.4);
+      }
+    }
+    return this.findSpace(p, tx, ty);
+  }
+  // 똑똑한 방식: 진행 중인 움직임 → 특수 움직임(달려들기·질주·오버래핑·미끼·침투) → 역할별 자리 → 체크 무브
+  attMove(p, ax, ay) {
+    const t = p.t, b = this.ball, o = this.other(t), M = STYLES[t.style].mv, car = t.car;
+    if (p.runT > 0) { p.spr = p.runK !== 'chk1' && p.gauge > 0.15; return [p.tx, p.ty]; }
+    if (p.runK === 'chk1' && p.next) { const [x, y] = p.next; p.next = null; return this.startRun(p, 'chk2', x, y, 0.2); }
+    p.runK = null;
+    if (!car || car === p) return this.findSpace(p, ax, ay);
+    if (t.rest.includes(p)) return this.restPos(p, ax, ay);
+    const cf = this.fx(t, car.x), pf = this.fx(t, p.x), pr = this.pressure(car);
+    const busy = (k) => t.players.some((q) => q !== p && q.runT > 0 && q.runK === k);
+    // 1) 최전방이 상대 골 앞에서 공을 잡으면 주변으로 달려들어 내준 공을 받음
+    if (car === t.top && b.owner === car && cf > 26 && Math.random() < M.lay * 0.6 && t.players.filter((q) => q.runK === 'lay' && q.runT > 0).length < 2) {
+      const side = p.y < car.y ? -1 : 1;
+      return this.startRun(p, 'lay', this.wx(t, U.clamp(cf - 3.5 - Math.random() * 2, pf, 38)), car.y + side * (2.5 + Math.random() * 2), 0.25);
+    }
+    // 2) 공 뺏은 직후(2초) 역습 스타일: 바로 앞 공간으로 질주
+    if (M.trans === 'run' && this.time - (t.gainT || -9) < 2 && p !== t.supporter && pf > cf - 6 && !busy('run') && Math.random() < 0.5) {
+      const r = this.runTarget(p);
+      if (r) return this.startRun(p, 'run', r[0], r[1], 0.3);
+    }
+    // 3) 측면에서 공 가진 동료 뒤에 있으면 앞질러 달려나감 (바깥이 비면 오버래핑, 안쪽이 비면 언더래핑)
+    if ((car.y < 6.5 || car.y > 15.5) && cf > 12 && cf < 36 && cf - pf > 1.5 && cf - pf < 10 && Math.abs(p.y - car.y) < 7 && !busy('ovl') && Math.random() < M.ovl * 0.3) {
+      const r = this.overlapTarget(p, car);
+      if (r) return this.startRun(p, 'ovl', r[0], r[1], 0.2);
+    }
+    // 4) 미끼: 수비 2명 이상이 나한테 몰려 있으면 데리고 빠져서 동료에게 공간을 만들어 줌
+    if (pr > 2 && !busy('decoy') && Math.random() < 0.2) {
+      let n = 0;
+      for (const q of o.players) if (!q.isGK && U.dist(p.x, p.y, q.x, q.y) < 3.5) n++;
+      if (n >= 2) return this.startRun(p, 'decoy', this.wx(t, U.clamp(pf + 3, 4, 40)), p.y + (b.y < 11 ? 5 : -5), 0.2);
+    }
+    // 5) 침투: 내 마크맨이 공을 쳐다보는 순간 대각선으로 수비 뒤 공간에 (공 가진 동료가 여유 있을 때만)
+    if (pr > 1.6 && !busy('run')) {
+      const spear = p === t.spear, runner = p.tr.has('침투 장인') || this.stat(p, 'spd') >= 82;
+      let ch = (spear ? 0.16 : 0.06) * M.run * (runner ? 1.5 : 1) * (t.order === 'attack' ? 1.5 : t.order === 'keep' ? 0.5 : 1);
+      if (spear && !runner && p.tr.has('몸싸움 장사')) ch *= 0.6;
+      if (Math.random() < ch && this.watching(p)) {
+        const r = this.runTarget(p);
+        if (r) return this.startRun(p, 'run', r[0], r[1], 0.3);
+      }
+    }
+    // 역할별 자리
+    let tgt;
+    if (p === t.supporter) tgt = this.supportPos(p);
+    else if (p === t.spear) tgt = this.spearPos(p, ax, ay);
+    else if (p === t.weak) tgt = this.weakPos(p, ax, ay);
+    else tgt = this.findSpace(p, ax, ay);
+    // 6) 체크 무브: 자리를 잡았는데 바짝 마크당하면 상대 골 쪽으로 한 번 붙었다가 공 쪽으로 빠지며 받음
+    if (U.dist(p.x, p.y, tgt[0], tgt[1]) < 2 && Math.hypot(p.vx, p.vy) < 2 && this.nearestOpp(p, o) < 3.5 && Math.random() < M.chk * 0.2) {
+      p.next = [U.lerp(tgt[0], car.x, 0.15), U.lerp(tgt[1], car.y, 0.15)];
+      const r = this.startRun(p, 'chk1', p.x + t.dir * 2.2, p.y + (p.y < car.y ? -0.6 : 0.6), 0);
+      p.runT = 0.45; p.spr = false;
+      return r;
+    }
+    p.spr = U.dist(p.x, p.y, tgt[0], tgt[1]) > (p === t.supporter ? 4 : 6) && p.gauge > 0.4;
+    return tgt;
+  }
+  startRun(p, k, x, y, extra) {
+    x = U.clamp(x, 1, 43); y = U.clamp(y, 1.2, 20.8);
+    p.runK = k; p.tx = x; p.ty = y;
+    p.runT = Math.min(2.6, U.dist(p.x, p.y, x, y) / this.maxSpd(p, true) + (extra || 0));
+    p.spr = p.gauge > 0.15;
+    return [x, y];
+  }
+  // 내 마크맨이 공 쪽을 보고 있나 (= 등 뒤로 빠질 타이밍)
+  watching(p) {
+    const o = this.other(p.t), b = this.ball;
+    let m = null, md = 99;
+    for (const q of o.players) { if (q.isGK) continue; const d = U.dist(p.x, p.y, q.x, q.y); if (d < md) { md = d; m = q; } }
+    if (!m || md > 5) return true;
+    const a = Math.abs(U.angDiff(Math.atan2(this.ball.y - m.y, this.ball.x - m.x), Math.atan2(p.y - m.y, p.x - m.x)));
+    return a > 1.9 || U.dist(m.x, m.y, b.x, b.y) < md * 1.2;
+  }
+  // 침투 목표: 마지막 수비수 뒤, 수비 사이 틈을 대각선(옆으로 2.5~7m)으로
+  runTarget(p) {
+    const t = p.t, o = this.other(t), car = t.car || this.ball.owner;
+    let last = 0;
+    for (const q of o.players) if (!q.isGK) last = Math.max(last, this.fx(t, q.x));
+    const pf = this.fx(t, p.x), f = Math.min(40.5, Math.max(last + 2.5, pf + 4));
+    if (f - pf < 3) return null;
+    const x = this.wx(t, f);
+    let best = null, bs = -9;
+    for (let y = 2.5; y <= 19.5; y += 1.5) {
+      let gap = 9;
+      for (const q of o.players) if (!q.isGK) gap = Math.min(gap, U.dist(x, y, q.x, q.y));
+      const dy = Math.abs(y - p.y);
+      let sc = Math.min(gap, 5) / 5 + (dy >= 2.5 && dy <= 7 ? 0.3 : 0) - Math.max(0, dy - 9) * 0.1 - Math.abs(y - 11) / 11 * 0.4;
+      if (car && car !== p) {
+        let lane = 9;
+        for (const q of o.players) { if (q.isGK) continue; const s2 = segDist(q.x, q.y, car.x, car.y, x, y); if (s2.t > .1 && s2.t < .95) lane = Math.min(lane, s2.d); }
+        sc += U.clamp(lane / 2, 0, 1) * 0.3;
+      }
+      for (const q of t.players) if (q !== p && !q.isGK && U.dist(x, y, q.x, q.y) < 3) sc -= 0.4;
+      if (sc > bs) { bs = sc; best = [x, y]; }
+    }
+    return best;
+  }
+  overlapTarget(p, car) {
+    const t = p.t, o = this.other(t), f = Math.min(39, this.fx(t, car.x) + 5), x = this.wx(t, f);
+    const out = [x, U.lerp(car.y, car.y < 11 ? 1.6 : 20.4, 0.7)];
+    const inn = [x, U.clamp(car.y + (car.y < 11 ? 4 : -4), 3, 19)];
+    const sp = (pt) => { let d = 9; for (const q of o.players) if (!q.isGK) d = Math.min(d, U.dist(pt[0], pt[1], q.x, q.y)); return d; };
+    const so = sp(out), si = sp(inn);
+    if (Math.max(so, si) < 1.8) return null;
+    return so >= si ? out : inn;
+  }
+  // 잔류 수비: 공보다 6m 뒤, 우리 골에 가장 가까운 상대보다 골 쪽. 공 가진 동료가 압박받으면 백패스 각을 열어 줌
+  restPos(p, ax, ay) {
+    const t = p.t, b = this.ball, o = this.other(t), car = t.car, bf = this.fx(t, b.x);
+    let lo = 44;
+    for (const q of o.players) if (!q.isGK) lo = Math.min(lo, this.fx(t, q.x));
+    let f = U.clamp(Math.min(this.fx(t, ax), bf - 6, lo - 1.5), 4, 24), y = U.lerp(11, b.y, 0.35);
+    if (car && p === t.rest[0] && this.pressure(car) < 2.4) {
+      const ff = U.clamp(this.fx(t, car.x) - 6, 3, 30), x = this.wx(t, ff);
+      let bs = -9;
+      for (const dy of [0, -3, 3, -5.5, 5.5]) {
+        const yy = U.clamp(car.y + dy, 1.5, 20.5);
+        let lane = 9;
+        for (const q of o.players) { const s2 = segDist(q.x, q.y, car.x, car.y, x, yy); if (s2.t > .1 && s2.t < .95) lane = Math.min(lane, s2.d); }
+        const sc = Math.min(lane, 2.5) - Math.abs(dy) * 0.05;
+        if (sc > bs) { bs = sc; f = ff; y = yy; }
+      }
+    }
+    const x = this.wx(t, f);
+    p.spr = U.dist(p.x, p.y, x, y) > 5 && p.gauge > 0.4;
+    return [x, y];
+  }
+  // 최전방: 마지막 수비수 바로 앞, 패스길이 열린 높이. 등지고 버티는 유형은 바짝 붙으면 살짝 내려와 받음
+  spearPos(p, ax, ay) {
+    const t = p.t, o = this.other(t), car = t.car;
+    let last = 0;
+    for (const q of o.players) if (!q.isGK) last = Math.max(last, this.fx(t, q.x));
+    const bf = this.fx(t, this.ball.x);
+    let f = U.clamp(last - 1, bf + 3, 39);
+    const hold = p.tr.has('몸싸움 장사') || (this.stat(p, 'spd') < 80 && !p.tr.has('침투 장인'));
+    if (hold && this.nearestOpp(p, o) < 1.8) f = Math.max(bf + 3, f - 1.5);
+    const x = this.wx(t, f);
+    let best = [x, ay], bs = -9;
+    for (const y of [ay, 11, 8, 14, 5.5, 16.5]) {
+      let od = 9;
+      for (const q of o.players) od = Math.min(od, U.dist(x, y, q.x, q.y));
+      let sc = Math.min(od, 4) / 4 - Math.abs(y - 11) / 11 * 0.3 - Math.abs(y - p.y) / 20;
+      if (car) {
+        let lane = 9;
+        for (const q of o.players) { const s2 = segDist(q.x, q.y, car.x, car.y, x, y); if (s2.t > .1 && s2.t < .95) lane = Math.min(lane, s2.d); }
+        sc += U.clamp((lane - 0.4) / 1.8, 0, 1) * 0.8;
+      }
+      for (const q of t.players) if (q !== p && !q.isGK && U.dist(x, y, q.x, q.y) < 3.5) sc -= 0.4;
+      if (sc > bs) { bs = sc; best = [x, y]; }
+    }
+    return best;
+  }
+  // 반대편: 스타일 폭(mv.wide)만큼 터치라인 쪽으로 벌려 방향 전환 패스를 기다림
+  weakPos(p, ax, ay) {
+    const t = p.t, b = this.ball, M = STYLES[t.style].mv, bf = this.fx(t, b.x);
+    const y = U.lerp(ay, b.y < 11 ? 19.4 : 2.6, M.wide);
+    const f = U.clamp(U.lerp(this.fx(t, ax), bf + 2, 0.5), 6, 38);
+    return this.findSpace(p, this.wx(t, f), y, 0.5);
+  }
+  // 서드맨 런: 패스가 출발하는 순간, 받는 동료의 다음 패스를 예상하고 그 앞 공간으로 미리 뜀
+  thirdMan(p, m, mt) {
+    const t = p.t, o = this.other(t), S = STYLES[t.style];
+    if (m.isGK || Math.random() > S.mv.third * 0.6 * this.lvOf(t).iq) return;
+    const fm = this.fx(t, mt.tx);
+    if (fm < 10 || fm > 37) return;
+    let best = null, bt = null, bs = 0;
+    for (const c of t.players) {
+      if (c === p || c === m || c.isGK || c.state !== 'ok' || (t.rest && t.rest.includes(c)) || (c === this.ctrl && !this.auto) || c.runT > 0.3) continue;
+      const side = c.y < mt.ty ? -1 : 1;
+      const x = this.wx(t, Math.min(40, Math.max(fm + 6, this.fx(t, c.x) + 3))), y = U.clamp(mt.ty + side * (3 + Math.random() * 3), 2.5, 19.5);
+      let gap = 9;
+      for (const q of o.players) if (!q.isGK) gap = Math.min(gap, U.dist(x, y, q.x, q.y));
+      const sc = Math.min(gap, 5) / 5 - U.dist(c.x, c.y, x, y) / 15;
+      if (sc > bs) { bs = sc; best = c; bt = [x, y]; }
+    }
+    if (best) this.startRun(best, 'third', bt[0], bt[1], 0.4);
+  }
+  // 공 가진 내 선수 기준, 패스길이 열리고 주변이 빈 동료 (발밑 링 표시)
+  openMates() {
+    const c = this.ctrl, b = this.ball;
+    if (!c || this.auto || b.owner !== c || c.isGK) return [];
+    const o = this.other(c.t), res = [];
+    for (const m of c.t.players) {
+      if (m === c || m.isGK) continue;
+      const d = U.dist(c.x, c.y, m.x, m.y);
+      if (d < 2.5 || d > 22) continue;
+      if (this.laneOpen(c, m, o) >= 0.7 && this.nearestOpp(m, o) >= 2.2) res.push(m);
+    }
+    return res;
   }
   thinkRestart(p) {
     const rs = this.rs, b = this.ball;
@@ -933,45 +1200,92 @@ class Match {
     }
     p.tx = U.clamp(tx, 0.3, 43.7); p.ty = U.clamp(ty, 0.3, 21.7); p.spr = false;
   }
-  // 자기 자리 주변 17곳 중 상대와 멀고, 공 가진 동료와 패스 길이 열리고, 동료와 안 겹치는 곳
-  findSpace(p, bx, by) {
-    const t = p.t, o = this.other(t), b = this.ball, c = b.owner && b.owner.t === t ? b.owner : null;
+  // 자기 자리 주변 17곳 중 상대와 멀고, 공 가진 동료와 패스 길이 열리고, 앞으로 나아가고, 동료와 안 겹치는(한 줄로 안 서는) 곳
+  findSpace(p, bx, by, rk) {
+    const t = p.t, o = this.other(t), b = this.ball, c = t.car || (b.owner && b.owner.t === t ? b.owner : null);
+    rk = rk || 1;
     if (!this.spOff) {
       this.spOff = [[0, 0]];
       for (const r of [3, 5.5]) for (let k = 0; k < 8; k++) this.spOff.push([Math.cos(k * Math.PI / 4) * r, Math.sin(k * Math.PI / 4) * r]);
     }
     let best = 0, bs = -1e9;
     this.spOff.forEach(([dx, dy], k) => {
-      const x = bx + dx, y = by + dy;
+      const x = bx + dx * rk, y = by + dy * rk;
       if (x < 1.5 || x > 42.5 || y < 1.2 || y > 20.8) return;
       let od = 9;
       for (const q of o.players) od = Math.min(od, U.dist(x, y, q.x, q.y));
       let sc = Math.min(od, 5) / 5;
-      if (c) {
+      if (c && c !== p) {
         let lane = 9;
         for (const q of o.players) { const s2 = segDist(q.x, q.y, c.x, c.y, x, y); if (s2.t > .1 && s2.t < .95) lane = Math.min(lane, s2.d); }
-        sc += U.clamp((lane - 0.5) / 2, 0, 1) * 0.7;
+        sc += U.clamp((lane - 0.5) / 2, 0, 1) * (p.smart === false ? 0.7 : 1);
         const dc = U.dist(c.x, c.y, x, y);
         if (dc < 4) sc -= 0.4; else if (dc > 20) sc -= (dc - 20) / 10;
+        if (p.smart !== false) {
+          const ac = Math.atan2(y - c.y, x - c.x);
+          for (const q of t.players) {
+            if (q === p || q === c || q.isGK) continue;
+            if (Math.abs(U.angDiff(ac, Math.atan2(q.y - c.y, q.x - c.x))) < 0.45 && U.dist(c.x, c.y, q.x, q.y) < dc + 3) sc -= 0.3;
+          }
+        }
       }
-      sc += (this.fx(t, x) - this.fx(t, bx)) / 10 * 0.25;
+      sc += (this.fx(t, x) - this.fx(t, bx)) / 10 * (p.smart === false ? 0.25 : 0.35);
       for (const q of t.players) { if (q === p || q.isGK || q === c) continue; if (U.dist(x, y, q.x, q.y) < 3.5) sc -= 0.45; }
-      sc -= Math.hypot(dx, dy) / 15;
+      sc -= Math.hypot(dx, dy) * rk / 15;
       if (k === p.spo) sc += 0.12;
       if (sc > bs) { bs = sc; best = k; }
     });
     p.spo = best;
-    return [bx + this.spOff[best][0], by + this.spOff[best][1]];
+    return [bx + this.spOff[best][0] * rk, by + this.spOff[best][1] * rk];
   }
-  // 패스하고 앞 공간으로 뛰어들기
-  passMove(p) {
+  // 패스 앤 고: 패스하고 앞이 비었으면 수비를 지나 앞 공간으로 뛰어 다시 받을 준비 (막혔으면 돌려받을 자리로 남음)
+  passMove(p, m) {
     if (p.isGK || (p === this.ctrl && !this.auto)) return;
     const t = p.t, f = this.fx(t, p.x);
     if (f > 39) return;
-    const [x, y] = this.findSpace(p, this.wx(t, Math.min(39, f + 5)), p.y + (11 - p.y) * 0.2);
-    p.tx = x; p.ty = y; p.runT = 1.0 + Math.random() * 0.5; p.spr = p.gauge > 0.35;
+    const N = this.restN(t);
+    if (N > 0) {
+      const back = t.players.filter((q) => !q.isGK && q !== m).sort((a, c) => this.fx(t, a.x) - this.fx(t, c.x));
+      if (back.indexOf(p) < N) return; // 뒤에 남아야 하는 선수
+    }
+    if (p.smart !== false && this.spaceAhead(p, this.other(t)) < 3) return;
+    const [x, y] = this.findSpace(p, this.wx(t, Math.min(39, f + 6)), p.y + (11 - p.y) * 0.25);
+    this.startRun(p, 'go', x, y, 0.3);
   }
+  // 지원: 공 가진 동료가 압박받을수록 가깝게(4.5m)·뒤 대각선, 여유 있으면 멀게(8.5m)·앞 대각선.
+  // 상대가 가린 패스길은 피하고, 다른 동료와 한 줄로 서지 않게(삼각형)
   supportPos(p) {
+    const t = p.t, c = t.car || this.ball.owner || p, o = this.other(t), M = STYLES[t.style].mv;
+    if (c === p) return [p.x, p.y];
+    const gx = t.dir > 0 ? 44 : 0, base = Math.atan2(11 - c.y, gx - c.x);
+    const pr = this.pressure(c), pk = U.clamp((3.5 - pr) / 2.5, 0, 1);
+    const R = U.clamp(3.6 + pr * 1.15, 4.5, 8.5) * M.sup, pref = U.lerp(40, 115, pk);
+    let best = [p.x, p.y], bs = -1e9, ba = null;
+    for (let off = -150; off <= 150; off += 15) {
+      for (const rr of [0.85, 1, 1.18]) {
+        const a = base + off * Math.PI / 180, x = c.x + Math.cos(a) * R * rr, y = c.y + Math.sin(a) * R * rr;
+        if (x < 1 || x > 43 || y < 1 || y > 21) continue;
+        let od = 9, lane = 9;
+        for (const q of o.players) {
+          od = Math.min(od, U.dist(x, y, q.x, q.y));
+          const s2 = segDist(q.x, q.y, c.x, c.y, x, y); if (s2.t > .1 && s2.t < .95) lane = Math.min(lane, s2.d);
+        }
+        let sc = Math.min(od, 5) / 5 * 0.8 + U.clamp((lane - 0.4) / 1.8, 0, 1) * 1.3 - Math.abs(Math.abs(off) - pref) / 90 * 0.5
+          + (this.fx(t, x) - this.fx(t, c.x)) / 10 * 0.15 * (1 - pk) - U.dist(p.x, p.y, x, y) / 20;
+        const ac = Math.atan2(y - c.y, x - c.x);
+        for (const q of t.players) {
+          if (q === p || q === c || q.isGK) continue;
+          if (U.dist(x, y, q.x, q.y) < 4) sc -= 0.4;
+          else if (Math.abs(U.angDiff(ac, Math.atan2(q.y - c.y, q.x - c.x))) < 0.5) sc -= 0.3;
+        }
+        if (p.supA != null && Math.abs(off - p.supA) <= 15) sc += 0.08;
+        if (sc > bs) { bs = sc; best = [x, y]; ba = off; }
+      }
+    }
+    p.supA = ba;
+    return best;
+  }
+  supportPosOld(p) {
     const t = p.t, c = this.ball.owner || p, o = this.other(t);
     const gx = t.dir > 0 ? 44 : 0;
     const base = Math.atan2(11 - c.y, gx - c.x);
@@ -1068,8 +1382,8 @@ class Match {
       let sc = 0.4 * lane + 0.3 * space + prog * S.fwd * (ord === 'attack' ? 1.4 : ord === 'keep' ? 0.5 : 1) - (d > 18 ? (d - 18) / 15 : 0);
       if (S.wing && (m.y < 5 || m.y > 17)) sc += S.wing * 0.6;
       if (m.isGK) sc -= 0.35;
-      if (S.pivot && !m.isGK) { const F2 = FORMATIONS[t.formation].slots[m.slot]; if (F2 && F2[1] >= 0.8) sc += S.pivot; }
-      if (m.runT > 0) sc += 0.1;
+      if (S.pivot && !m.isGK) { const F2 = FORMATIONS[t.formation].slots[m.anc != null ? m.anc : m.slot]; if (F2 && F2[1] >= 0.8) sc += S.pivot; }
+      if (m.runT > 0) sc += m.runK === 'decoy' ? -0.05 : m.runK === 'chk1' ? 0 : 0.18; // 침투·서드맨·오버래핑 중인 동료 우선
       // 패스 거리 지시: 짧게 = 7m 안팎 선호, 길게 = 16m 안팎·전진 선호
       if (t.passLen === 'short') sc -= Math.max(0, d - 8) * 0.045 - (d < 8 ? 0.06 : 0);
       else if (t.passLen === 'long') sc -= Math.max(0, 15 - d) * 0.05 - Math.max(0, prog) * 0.2;
@@ -1428,7 +1742,7 @@ class Match {
     for (const q of this.ps) q.recv = null;
     b.last = p; b.target = null; b.passer = null;
     p.ctl = p.tr.has('원터치') ? 0 : 0.15;
-    p.carryT = 0;
+    p.carryT = 0; p.runT = 0; p.runK = null;
     const lv = this.lvOf(p.t);
     p.decT = lv.react * (0.6 + Math.random() * 0.6) * STYLES[p.t.style].tempo + p.ctl;
     p.hands = p.isGK && inBoxF(this.fx(p.t, b.x), b.y);

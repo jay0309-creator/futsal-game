@@ -785,7 +785,7 @@ const App = {
     const f = r.fr[i], m = this.match;
     const ps = f.ps.map((q) => Object.assign(Object.create(q.ref), { x: q.x, y: q.y, face: q.face, run: q.run, state: q.state, vx: q.vx, vy: q.vy, slide: q.slide, dive: q.dive }));
     const ball = Object.assign(Object.create(m.ball), f.b, { owner: null });
-    const rm = { ps, ball, auto: true, ctrl: null, chg: null, phase: 'replay', rs: null, previewPass: () => null };
+    const rm = { ps, ball, auto: true, ctrl: null, chg: null, phase: 'replay', rs: null, previewPass: () => null, openMates: () => [] };
     const s = 22;
     this.ren.setView(s, 422 - r.cx * s, 205 - r.cy * s);
     this.ren.draw(rm, ts);
