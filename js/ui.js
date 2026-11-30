@@ -37,13 +37,15 @@ function planSeg(act, passLen, shotFreq) {
   return `<div class="plan"><span>패스</span>${seg('passLen', PASS_LEN, passLen)}</div><div class="plan"><span>슛</span>${seg('shotFreq', SHOT_FREQ, shotFreq)}</div>`;
 }
 const App = {
-  st: { mode: 'play', type: 'friendly', level: 3, tourType: 'normal' }, A: {}, match: null, sh: null, scene: 'menu', speed: 1, rk: 1,
+  st: { mode: 'play', type: 'friendly', level: 4, tourType: 'normal' }, A: {}, match: null, sh: null, scene: 'menu', speed: 1, rk: 1,
   init() {
     this.stage = $('#stage'); this.ui = $('#ui'); this.hud = $('#hud'); this.ov = $('#ov'); this.cv = $('#cv');
     this.ren = new Renderer(this.cv);
     this.settings = U.store.get('settings', { sound: true });
     SFX.on = this.settings.sound !== false;
-    Object.assign(this.st, U.store.get('menu', {}));
+    const sm = U.store.get('menu', {});
+    if (!sm.lvDef4) { if (sm.level === 3) sm.level = 4; sm.lvDef4 = 1; } // 기본 난이도 3 → 4: 예전 기본값 3으로 저장돼 있으면 한 번만 4로 올림
+    Object.assign(this.st, sm);
     this.stage.addEventListener('click', (e) => {
       const el = e.target.closest('[data-a]');
       if (!el || !this.stage.contains(el) || el.disabled) return;
@@ -156,7 +158,7 @@ const App = {
     this.A['cf.no'] = () => d.remove();
     this.A['cf.yes'] = () => { d.remove(); yes(); };
   },
-  saveMenu() { U.store.set('menu', { mode: this.st.mode, type: this.st.type, level: this.st.level, tourType: this.st.tourType, team: this.st.team }); },
+  saveMenu() { U.store.set('menu', { mode: this.st.mode, type: this.st.type, level: this.st.level, tourType: this.st.tourType, team: this.st.team, lvDef4: 1 }); },
   rec(mode) { return U.store.get('rec_' + mode, { w: 0, d: 0, l: 0, tp: 0, champs: [] }); },
   tryFull() {
     if (!coarse()) return;
@@ -175,7 +177,7 @@ const App = {
       const cont = tr && tr.status === 'on';
       const last = this.getLast();
       const rec = this.rec(st.mode);
-      const q = last ? `${TEAMS[last.team].name} vs ${TEAMS[last.opp].name} · ${last.formation} ${last.style} · 난이도 ${last.level}` : '대한민국 · 무작위 상대 · 난이도 3';
+      const q = last ? `${TEAMS[last.team].name} vs ${TEAMS[last.opp].name} · ${last.formation} ${last.style} · 난이도 ${last.level}` : '대한민국 · 무작위 상대 · 난이도 4';
       this.set(`<div class="scr main">
         <div class="l">
           <div class="ttl-s">2026 국가대항전</div>
@@ -222,7 +224,7 @@ const App = {
     if (!last) {
       const opp = U.pick(TEAM_ORDER.filter((c) => c !== 'KOR'));
       const lu = autoLineup('KOR', TEAMS.KOR.players.map((_, i) => i), '2-2', null, N_SUB_FRIENDLY, '전방압박');
-      last = { team: 'KOR', opp, level: 3, starters: lu.starters, subs: lu.subs, formation: '2-2', style: '전방압박' };
+      last = { team: 'KOR', opp, level: 4, starters: lu.starters, subs: lu.subs, formation: '2-2', style: '전방압박' };
     }
     this.startMatch({ mode: st.mode, level: last.level, team: last.team, opp: last.opp, starters: last.starters, subs: last.subs, formation: last.formation, style: last.style, slotted: !!last.slotted, passLen: last.passLen, shotFreq: last.shotFreq });
   },
