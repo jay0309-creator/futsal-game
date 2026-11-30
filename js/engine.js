@@ -20,7 +20,7 @@ const FORMATIONS = {
   '1-1-2': { label: '공격', slots: [[.16, .42, .5], [.3, .58, .5], [.48, .82, .28], [.48, .82, .72]] },
 };
 const STYLES = {
-  '점유형': { desc: '짧은 패스로 공을 오래 가짐. 슛은 확실할 때만.', key: 'pas', line: 0, width: 1, press: 1, pressDist: 7, fwd: .25, safe: .25, shoot: .06, drib: .7, lob: .5, wing: 0, tempo: 1.25 },
+  '점유형': { desc: '짧은 패스로 공을 오래 가지며 빈틈을 만들고, 기회가 나면 슛.', key: 'pas', line: 0, width: 1, press: 1, pressDist: 7, fwd: .25, safe: .25, shoot: -.06, drib: .7, lob: .5, wing: 0, tempo: 1.25 },
   '역습형': { desc: '내려서 기다리다 공을 뺏으면 빠르게 앞으로.', key: 'spd', line: -.1, width: .95, press: 1, pressDist: 5, fwd: .55, safe: .1, shoot: -.03, drib: 1.2, lob: 1.4, wing: 0, tempo: .7, counter: 1 },
   '전방압박': { desc: '2~3명이 높은 곳에서 공 가진 상대를 바로 압박.', key: 'sta', line: .12, width: 1, press: 2, pressDist: 10, fwd: .4, safe: .15, shoot: 0, drib: 1, lob: 1, wing: 0, tempo: .9 },
   '측면공격': { desc: '좌우로 넓게 벌려 측면 돌파와 크로스로 공격.', key: 'drb', line: .02, width: 1.2, press: 1, pressDist: 7, fwd: .35, safe: .15, shoot: .02, drib: 1.1, lob: 1.1, wing: .25, tempo: 1 },
@@ -727,15 +727,7 @@ class Match {
   // ───── AI ─────
   aiManager(dt) {
     this.amT -= dt; if (this.amT > 0) return; this.amT = 4;
-    // 약한 로테이션: 공격 중 가끔 필드 선수 둘이 자리를 바꿈
-    for (const t of this.teams) {
-      if (t.ph !== 'att' || Math.random() > 0.3) continue;
-      const fp = t.players.filter((p) => !p.isGK && p !== this.ball.owner && !(p === this.ctrl && !this.auto));
-      if (fp.length < 2) continue;
-      const a = U.pick(fp), F = FORMATIONS[t.formation].slots;
-      const c = fp.filter((q) => q !== a && Math.abs(F[q.slot][0] - F[a.slot][0]) + Math.abs(F[q.slot][2] - F[a.slot][2]) < 0.6)[0];
-      if (c) { const sl = a.slot; a.slot = c.slot; c.slot = sl; a.aiT = c.aiT = 0; }
-    }
+    // (예전엔 공격 중 선수 둘이 자리를 영구히 바꿔서, 정해 둔 포메이션 자리가 경기 끝날 때쯤 4명 중 3명꼴로 뒤섞였음 → 없앰)
     const ts = [this.teams[1]];
     for (const t of ts) {
       if (!t.subs.length && this.phase !== 'goal') {
