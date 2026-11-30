@@ -265,7 +265,7 @@ class Shootout {
     if (this.sudden()) a *= info.traits.includes('해결사') ? 1.15 : 1.4;
     if (info.traits.includes('세트피스 키커')) a *= 0.7;
     else if (info.traits.includes('피니셔')) a *= 0.85;
-    if (this.keeper().traits.includes('PK 장인')) a *= 1.25;
+    if (this.keeper().traits.includes('PK 장인')) a *= 1.1;
     if (info.foot !== 'B' && Math.sign(this.aim.u) === -this.natural(info) && Math.abs(this.aim.u) > 0.3) a *= 1 + (5 - info.wf) * 0.06;
     return a;
   }
@@ -344,7 +344,7 @@ class Shootout {
     if (this.userKeeping() && this.userZone) gz = this.userZone;
     else {
       const lvl = this.o.user === 1 - this.turn ? 3 : this.o.level;
-      const read = 0.06 + lvl * 0.025 + (gk.traits.includes('PK 장인') ? 0.1 : 0) + ((gk.isGK ? gk.stats.gpos : 50) - 75) / 300;
+      const read = 0.06 + lvl * 0.025 + (gk.traits.includes('PK 장인') ? 0.05 : 0) + ((gk.isGK ? gk.stats.gpos : 50) - 75) / 300;
       if (Math.random() < read) gz = { c: col(u), r: row(v) };
       else { const r = Math.random(); gz = { c: r < 0.38 ? 0 : r < 0.62 ? 1 : 2, r: Math.random() < .5 ? 0 : 1 }; }
     }
@@ -368,7 +368,7 @@ class Shootout {
       p += (gkRea - 75) / 200 + (gkPos - 75) / 250;
       p -= (this.sho(info) - 75) / 220; // 슛 좋은 키커는 더 구석·더 세게
       if (!this.userKeeping()) p += LEVELS[this.o.level].gk * (this.userKicking() ? 1 : 0.5);
-      if (gk.traits.includes('PK 장인')) p += 0.15;
+      if (gk.traits.includes('PK 장인')) p += 0.06;
       saved = !far && Math.random() < U.clamp(p, 0, 0.92);
     }
     let res;
