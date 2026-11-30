@@ -1,5 +1,6 @@
 // 그래픽 — Kenney 스프라이트 재색칠 + 경기장 렌더러
 'use strict';
+const HEAD_TPL = [[187, 128, 68], [126, 81, 37], [255, 224, 177], [196, 162, 111]]; // 0번 몸통: 머리, 머리 그림자, 피부, 피부 그림자
 const GFX = {
   bodies: [], ball: null, cache: new Map(), flags: {},
   load(cb) {
@@ -17,7 +18,7 @@ const GFX = {
   kit(look, color) {
     const key = look + color;
     if (this.cache.has(key)) return this.cache.get(key);
-    const im = this.bodies[((look % 5) + 5) % 5];
+    const im = this.bodies[0]; // 0번 몸통을 틀로 쓰고 피부·머리색을 팔레트 교체
     const c = document.createElement('canvas');
     c.width = SPRITE_SIZE[0]; c.height = SPRITE_SIZE[1];
     const x = c.getContext('2d');
@@ -27,15 +28,24 @@ const GFX = {
       const main = U.hex2rgb(color);
       const lum = (main[0] * .3 + main[1] * .59 + main[2] * .11) / 255;
       const dk = main.map((v) => Math.round(v * (lum > .8 ? .62 : .58)));
+      const lc = U.lookCols(look), tgt = [lc.hair, lc.hairD, lc.skin, lc.skinD].map(U.hex2rgb);
+      const head = (i) => { // 틀의 머리·피부색과 가장 가까운 색이면 선수 팔레트로 교체
+        let bi = -1, bd = 3600;
+        for (let k = 0; k < 4; k++) {
+          const q = HEAD_TPL[k], d = (a[i] - q[0]) ** 2 + (a[i + 1] - q[1]) ** 2 + (a[i + 2] - q[2]) ** 2;
+          if (d < bd) { bd = d; bi = k; }
+        }
+        if (bi >= 0) { a[i] = tgt[bi][0]; a[i + 1] = tgt[bi][1]; a[i + 2] = tgt[bi][2]; }
+      };
       for (let i = 0; i < a.length; i += 4) {
         if (a[i + 3] === 0) continue;
         const r = a[i] / 255, g = a[i + 1] / 255, b = a[i + 2] / 255;
         const mx = Math.max(r, g, b), mn = Math.min(r, g, b), v = mx, s = mx ? (mx - mn) / mx : 0;
-        if (s < 0.78 || mx === mn) continue;
+        if (s < 0.78 || mx === mn) { head(i); continue; }
         let h;
         if (mx === r) h = ((g - b) / (mx - mn)) / 6; else if (mx === g) h = (2 + (b - r) / (mx - mn)) / 6; else h = (4 + (r - g) / (mx - mn)) / 6;
         if (h < 0) h += 1;
-        if (h < 0.03 || h > 0.085) continue;
+        if (h < 0.03 || h > 0.085) { head(i); continue; }
         const t = U.clamp((v - 0.55) / (0.92 - 0.55), 0, 1);
         a[i] = dk[0] + (main[0] - dk[0]) * t; a[i + 1] = dk[1] + (main[1] - dk[1]) * t; a[i + 2] = dk[2] + (main[2] - dk[2]) * t;
       }
@@ -145,11 +155,11 @@ class Renderer {
       g.beginPath(); g.arc(this.X(pv.x), this.Y(pv.y), 0.8 * s, 0, 7); g.stroke(); g.restore();
     }
     for (const p of ps) this.drawPlayer(g, p, m);
-    this.drawBall(g, m.ball);
-    // 이름표 + 달리기 게이지
-    if (user) this.label(g, user, true);
+    // 이름표 + 달리기 게이지 (반투명, 공보다 먼저 그려서 공이 가려지지 않게)
     const bo = m.ball.owner;
-    if (bo && bo !== user) this.label(g, bo, false);
+    if (bo && bo !== user) this.label(g, bo, false, m.ball);
+    if (user) this.label(g, user, true, m.ball);
+    this.drawBall(g, m.ball);
     // 차지 게이지
     if (user && m.chg) {
       const k = m.chg.k, pw = U.clamp(m.chg.t / SHOT_FULL, 0, 1);
@@ -239,20 +249,28 @@ class Renderer {
     g.drawImage(GFX.ball, -r, -r, r * 2, r * 2);
     g.restore();
   }
-  label(g, p, me) {
+  label(g, p, me, ball) {
     const s = this.s, X = this.X(p.x), Y = this.Y(p.y) - 1.05 * s - 12;
     g.font = (me ? '700 10px' : '700 9px') + ' "Noto Sans KR", sans-serif';
     const tw = g.measureText(p.name).width + 10;
-    g.fillStyle = 'rgba(15,26,23,.85)';
+    // 공이 이름표 근처에 있으면 더 흐리게
+    let al = 1;
+    if (ball) {
+      const bx = this.X(ball.x), by0 = this.Y(ball.y) - ball.z * s * 0.6;
+      if (Math.abs(bx - X) < tw / 2 + 8 && by0 > Y - 14 && by0 < Y + 20) al = 0.35;
+    }
+    g.save(); g.globalAlpha = al;
+    g.fillStyle = 'rgba(15,26,23,.5)';
     rr(g, X - tw / 2, Y - 7, tw, 14, 5); g.fill();
-    g.fillStyle = me ? '#F2F5F3' : '#C9D6CF'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = me ? 'rgba(242,245,243,.95)' : 'rgba(214,226,220,.85)'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(p.name, X, Y);
     g.textBaseline = 'alphabetic';
     if (me) {
       const bw = 40, by = Y + 10;
-      g.fillStyle = 'rgba(15,26,23,.85)'; rr(g, X - bw / 2 - 2, by - 1, bw + 4, 6, 3); g.fill();
+      g.fillStyle = 'rgba(15,26,23,.5)'; rr(g, X - bw / 2 - 2, by - 1, bw + 4, 6, 3); g.fill();
       g.fillStyle = p.glock ? '#FF9F43' : '#C8F04A'; rr(g, X - bw / 2, by, bw * p.gauge, 4, 2); g.fill();
     }
+    g.restore();
   }
   bubble(g, x, y, text) {
     g.font = '700 9px "Noto Sans KR", sans-serif';

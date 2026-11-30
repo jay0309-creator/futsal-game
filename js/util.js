@@ -47,6 +47,16 @@ const U = {
   },
 };
 
+// 선수 외형: look = 피부(0 밝음~4 어두움)×10 + 머리(0 검정,1 짙은갈색,2 갈색,3 금발,4 붉은색,5 삭발)
+U.SKIN = [['#F5D3B3', '#D2AC88'], ['#EDC69E', '#C9A178'], ['#D2A077', '#AA7A54'], ['#9A6848', '#764C33'], ['#654131', '#4A2E22']];
+U.HAIR = [['#2B2626', '#171414'], ['#4B3527', '#30211A'], ['#7A5232', '#563820'], ['#D0B26A', '#A38646'], ['#B25E30', '#7F4120']];
+U.lookCols = (look) => {
+  const v = Math.max(0, look | 0), sk = U.SKIN[Math.min(4, Math.floor(v / 10) % 10)], hi = v % 10;
+  const dk = (h) => '#' + U.hex2rgb(h).map((c) => Math.round(c * 0.8).toString(16).padStart(2, '0')).join('');
+  const hr = U.HAIR[hi] || [sk[1], dk(sk[1])];
+  return { skin: sk[0], skinD: sk[1], hair: hr[0], hairD: hr[1] };
+};
+
 // 선수 데이터 래퍼
 function playerInfo(code, idx) {
   const r = TEAMS[code].players[idx];

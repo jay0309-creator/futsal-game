@@ -1,9 +1,5 @@
 // 승부차기 — 키커 뒤 시점 (탑뷰 아님). 실제 비율: 골대 3×2m, 선수 약 1.8m, 공은 잘 보이게 약간 키움
 'use strict';
-const LOOKS = [
-  { skin: '#F1C99D', hair: '#9A6532' }, { skin: '#F3CBA2', hair: '#A9472F' }, { skin: '#E3B286', hair: '#4A3627' },
-  { skin: '#8D5B45', hair: '#1E1E1E' }, { skin: '#F4D3AE', hair: '#B9A45E' },
-];
 // 골대 252×168px (3:2 비율 유지, 이전보다 크게)
 const PK_N = 3; // 5:5 풋살: 3명씩 차고 동점이면 서든데스
 const PKG = { x0: 296, x1: 548, y0: 58, y1: 226, cx: 422, sx: 422, sy: 316 };
@@ -43,7 +39,7 @@ const P2 = (x, y) => ({ x, y });
 
 // 관절 좌표(골반 원점, 1단위 ≈ 2.6cm)로 선수 그리기. view: 'back'(키커) | 'front'(골키퍼)
 function drawFigure(g, x, y, sc, rot, P, J, view) {
-  const L = LOOKS[P.look % 5], kit = P.kit, shorts = P.shorts || shortsColor(kit), sock = P.sock || kit, gk = !!P.gk;
+  const L = U.lookCols(P.look), kit = P.kit, shorts = P.shorts || shortsColor(kit), sock = P.sock || kit, gk = !!P.gk;
   g.save(); g.translate(x, y); g.rotate(rot || 0); g.scale(sc, sc); g.lineJoin = 'round'; g.lineCap = 'round';
   // 다리
   for (const S of ['L', 'R']) {
