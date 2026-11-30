@@ -58,6 +58,6 @@
 - 국기: [flag-icons](https://github.com/lipis/flag-icons) — MIT License, Copyright (c) 2013 Panayiotis Lipiridis ([전문](assets/flags/LICENSE-flag-icons))
 - 글꼴: Black Han Sans, Noto Sans KR (Google Fonts, SIL OFL 1.1)
 - 효과음: Web Audio로 직접 합성
-- 선수 명단은 2026 월드컵 최종 26인 기준, 능력치·특성·주발은 게임용 자체 추정치
+- 선수 명단은 2026 월드컵 최종 26인 기준. 능력치는 EA FC 27 종합 능력치 + 2026 발롱도르(골키퍼는 야신상) + ESPN 2026 FC 100 포지션 순위를 합친 점수를 포지션별로 기존 분포에 맞춰 압축해 반영(올리세·뎀벨레는 -2 보정). EA FC 27에 없는 선수는 기존 값 유지. 특성·주발은 게임용 자체 추정치
 
 비공식 팬 제작 게임 · FIFA 및 각국 축구협회와 관계없음.
