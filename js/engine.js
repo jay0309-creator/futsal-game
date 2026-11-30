@@ -152,10 +152,13 @@ class Match {
   fx(t, x) { return t.dir > 0 ? x : PITCH.L - x; }
   wx(t, f) { return t.dir > 0 ? f : PITCH.L - f; }
   lvOf(t) { return (t.i === 1 || this.auto) ? LEVELS[U.clamp(this.level, 1, MAX_LV)] : MATE_LV; }
-  clutch(t) { return this.score[t.i] < this.score[1 - t.i] || (this.half === 2 && this.clock <= 30); }
+  losing(t) { return this.score[t.i] < this.score[1 - t.i]; }
+  // 해결사: 후반 마지막 45초에 지거나 비기고 있을 때
+  clutch(t) { return this.half === 2 && this.clock <= 45 && this.score[t.i] <= this.score[1 - t.i]; }
   stat(p, k) {
     let v = p.s[k];
     if ((k === 'sho' || k === 'drb' || k === 'pas') && p.tr.has('해결사') && this.clutch(p.t)) v += 8;
+    if (k !== 'sta' && p.tr.has('승부사') && this.losing(p.t)) v += 5;
     return v;
   }
   // 공 가지고 방향 바꾸는 민첩성: 드리블 능력치 구간별 (몸 돌리는 속도 rad/s, 가속 배율)
@@ -171,6 +174,7 @@ class Match {
     v *= this.lvOf(p.t).speedMul;
     if (p.stam < 50) v *= 0.9;
     if (sprinting) v *= 1.33 * (p.tr.has('스피드스타') ? 1.08 : 1);
+    if (p.tr.has('승부사') && this.losing(p.t)) v *= 1.03;
     if (this.ball.owner === p) v *= 0.92;
     if (this.practice && p.t.i === 1) v *= 0.7;
     if (p.tr.has('측면 돌파') && (p.y < 4 || p.y > 18)) v *= 1.06;
@@ -401,7 +405,7 @@ class Match {
   pickPassTarget(c, aim, mode) {
     const o = this.other(c.t), inp = this.input;
     const steer = Math.hypot(inp.mx, inp.my) > 0.3 ? 1.5 : 0.8;
-    const wide = c.tr.has('플레이메이커') ? 0.8 : 1;
+    const wide = c.tr.has('킬패스') ? 0.8 : 1;
     let best = null, bs = 1e9;
     for (const m of c.t.players) {
       if (m === c) continue;
@@ -444,10 +448,12 @@ class Match {
     e *= this.wfMul(p, ang);
     if (p.stam < 50) e *= 1.1;
     const fwd = Math.cos(ang) * p.t.dir > 0.3;
-    if (p.tr.has('빌드업 수비수')) { if (fwd) e *= 0.85; }
-    else if (this.pressure(p) < 1.6) e *= 1.35;
+    if (p.tr.has('빌드업 수비수') && fwd) e *= 0.85;
+    if (p.tr.has('패스 마스터')) e *= 0.85;
+    const calm = p.tr.has('빌드업 수비수') || p.tr.has('패스 마스터') || p.tr.has('탈압박');
+    if (!calm && this.pressure(p) < 1.6) e *= 1.35;
     if (lob) e *= p.tr.has('크로스 장인') ? 0.85 : 1.25;
-    if (p.tr.has('플레이메이커') && target && Math.hypot(target.vx, target.vy) > 3) e *= 0.8;
+    if (p.tr.has('킬패스') && target && Math.hypot(target.vx, target.vy) > 3) e *= 0.8;
     if (p.isGK && p.tr.has('롱킥 키퍼')) e *= 0.85;
     return e;
   }
@@ -544,13 +550,12 @@ class Match {
   // 1:1 특성 보너스 = 골키퍼 선방 확률 감소량
   oneBonus(p) {
     let ob = 0;
-    if (p.tr.has('피니셔')) ob += 0.12;
-    if (p.tr.has('해결사')) ob += 0.06;
-    if (p.tr.has('침투 장인')) ob += 0.06;
-    if (p.tr.has('드리블 마술사')) ob += 0.05;
-    if (p.tr.has('스피드스타') && p.sprinting) ob += 0.05;
-    return Math.min(0.15, ob);
+    if (p.tr.has('피니셔')) ob += 0.08;
+    if (p.tr.has('1:1 강자')) ob += 0.1;
+    return Math.min(0.14, ob);
   }
+  // 프리킥·제2 페널티킥을 직접 차는 중인지
+  setPieceShot(p) { return this.phase === 'restart' && this.rs && this.rs.taker === p && (this.rs.type === 'free' || this.rs.type === 'pen2'); }
   // 슛 세기 자동: 멀수록 세게, 슛 능력치가 높을수록 세게 (넘어갈 만큼 세게는 안 참)
   autoPower(p) {
     const gx = p.t.dir > 0 ? 44 : 0, d = U.dist(this.ball.x, this.ball.y, gx, 11);
@@ -567,20 +572,23 @@ class Match {
     if (p.oneT > 0) e *= p.tr.has('원터치') ? 0.85 : 0.95; // 받자마자 차는 슛은 오히려 정확하게
     e *= this.wfMul(p, ang);
     if (p.stam < 50) e *= 1.1;
-    if (inBox && p.tr.has('피니셔')) e *= 0.75;
-    if (!inBox && p.tr.has('중거리포')) e *= 0.8;
+    if (d < 10 && p.tr.has('피니셔')) e *= 0.88;
+    if (d >= 10 && p.tr.has('중거리포')) e *= 0.9;
+    if (d >= 8 && d <= 18 && p.tr.has('감아차기')) e *= 0.88;
+    if (this.setPieceShot(p) && p.tr.has('세트피스 키커')) e *= 0.7;
     if (Math.abs(U.angDiff(ang, p.face)) > 1.7) e *= 1.6;
     if (this.pressure(p) < 1.3) e *= 1.2;
     e *= lvMul;
     ang += U.randn() * e * Math.PI / 180;
     let v = (12 + pw * 16) * SHOT_MUL * U.clamp(0.78 + (this.stat(p, 'sho') - 45) / 50 * 0.34, 0.75, 1.15); // 슛 45 → 0.78배, 95 → 1.12배
-    if (p.tr.has('중거리포')) v *= 1.2;
+    if (d >= 10 && p.tr.has('중거리포')) v *= 1.1;
     v *= 1 + U.randn() * 0.03;
     // 1:1 상황 (골키퍼만 남음)
     const trait = this.oneBonus(p);
     const one = this.oneOnOne(p), ob = one ? ONE_BASE + trait : 0;
     const g0 = this.gk(o);
-    if (one && g0 && this.fx(o, g0.x) > 2 && d > 5 && d < 12 && (trait > 0 || this.stat(p, 'sho') >= 85) && Math.random() < 0.45) {
+    const chipper = p.tr.has('칩슛 장인');
+    if (one && g0 && this.fx(o, g0.x) > 2 && d > 5 && d < (chipper ? 14 : 12) && (chipper || trait > 0 || this.stat(p, 'sho') >= 85) && Math.random() < (chipper ? 0.8 : 0.45)) {
       // 칩슛: 앞으로 나온 골키퍼 머리 위로 넘겨 골문 안으로
       const dg = Math.max(1, U.dist(b.x, b.y, g0.x, g0.y)), dl = d;
       // 실제 공 물리(중력·공기저항)로 날려보며 골키퍼 위 2.6m, 골라인 1.2m 를 지나는 세기 찾기
@@ -604,9 +612,10 @@ class Match {
       if (!bestV) bestV = [12, 6];
       const [vh, vzc] = bestV;
       const aiM = p.t.i === 1 && this.level <= 3 ? 1.2 : 1; // 쉬운 난이도(1~3)에서 컴퓨터 칩슛은 조금 더 부정확
-      const ca = ang + U.randn() * e * 0.6 * aiM * Math.PI / 180;
-      const vhn = vh * (1 + U.randn() * 0.05 * aiM);
-      this.kick(p, Math.cos(ca) * vhn, Math.sin(ca) * vhn, vzc * (1 + U.randn() * (0.05 + (100 - this.stat(p, 'sho')) / 100 * 0.15) * aiM), 'shot', null);
+      const cm = aiM * (chipper ? 0.6 : 1);
+      const ca = ang + U.randn() * e * 0.6 * cm * Math.PI / 180;
+      const vhn = vh * (1 + U.randn() * 0.05 * cm);
+      this.kick(p, Math.cos(ca) * vhn, Math.sin(ca) * vhn, vzc * (1 + U.randn() * (0.05 + (100 - this.stat(p, 'sho')) / 100 * 0.15) * cm), 'shot', null);
       b.shot.one = true; b.shot.ob = ob; b.shot.chip = true; b.shot.ai = p.t.i === 1 && this.level <= 3;
       this.stats.shots[p.t.i]++;
       this.ev.push({ type: 'chip', x: b.x, y: b.y, team: p.t.i, name: p.name });
@@ -665,7 +674,7 @@ class Match {
     }
     const d = U.dist(p.x, p.y, b.x, b.y);
     const ok = !c.hands && d <= this.tackleRange(p) && this.isFront(p, c);
-    const pr = 0.55 + this.lvOf(p.t).tk + (this.stat(p, 'def') - this.stat(c, 'drb')) / 150 - (c.tr.has('몸싸움 장사') ? 0.25 : 0) + (b.gap - 0.45) * 0.6;
+    const pr = 0.55 + this.lvOf(p.t).tk + (this.stat(p, 'def') - this.stat(c, 'drb')) / 150 - (c.tr.has('몸싸움 장사') ? 0.25 : 0) - (c.tr.has('탈압박') ? 0.15 : 0) + (b.gap - 0.45) * 0.6;
     if (ok && Math.random() < U.clamp(pr, 0.08, 0.95)) {
       const ad = a + (Math.random() < .5 ? 1 : -1) * (0.5 + Math.random() * 0.8);
       const sp = 3 + Math.random() * 2.5;
@@ -1025,10 +1034,13 @@ class Match {
     const inBox = inBoxF(this.fx(o, b.x), b.y);
     if (!inBox && p.tr.has('중거리포')) q *= 1.25;
     if (inBox && p.tr.has('피니셔')) q *= 1.1;
+    if (d >= 8 && d <= 18 && p.tr.has('감아차기')) q *= 1.12;
+    if (this.setPieceShot(p) && p.tr.has('세트피스 키커')) q *= 1.3;
     return q;
   }
   // 자동 조준 여유: 슛 능력치 높을수록 구석(기둥 안쪽 0.4m), 낮으면 안쪽(0.95m)
-  aimInset(p) { return U.clamp(0.95 - (this.stat(p, 'sho') - 60) / 35 * 0.55, 0.4, 0.95); }
+  aimInset(p) { return U.clamp(0.95 - (this.stat(p, 'sho') - 60) / 35 * 0.55 - (p.tr.has('감아차기') ? 0.12 : 0), 0.32, 0.95); }
+  spKey(p) { return this.stat(p, 'sho') + (p.tr.has('세트피스 키커') ? 15 : 0); }
   aiShotAim(p) {
     const o = this.other(p.t), g = this.gk(o);
     const lvl = p.t.i === 1 || this.auto ? this.level : 4;
@@ -1267,7 +1279,7 @@ class Match {
       if (p.sprinting) amp *= 1.75;
       if (p.tr.has('드리블 마술사')) amp *= 0.7;
       if (p.tr.has('측면 돌파') && (p.y < 4 || p.y > 18)) amp *= 0.85;
-      for (const q of this.other(p.t).players) if (q.tr.has('압박 장인') && U.dist(p.x, p.y, q.x, q.y) < 2.2) { amp *= 1.15; break; }
+      if (!p.tr.has('탈압박')) for (const q of this.other(p.t).players) if (q.tr.has('압박 장인') && U.dist(p.x, p.y, q.x, q.y) < 2.2) { amp *= 1.15; break; }
       const sf = Math.min(1, sp / 5);
       b.ph += dt * (4 + sp * 1.8);
       const gap = 0.3 + amp * (0.5 + 0.5 * Math.sin(b.ph)) * (0.25 + 0.75 * sf);
@@ -1483,7 +1495,7 @@ class Match {
       let bd = 1e9;
       if (type === 'pen2') {
         // 제2 페널티킥: 슛 가장 좋은 필드 선수가 10m 지점에서, 나머지는 공 뒤 5m 밖
-        taker = t.players.filter((p) => !p.isGK).sort((a2, c2) => this.stat(c2, 'sho') - this.stat(a2, 'sho'))[0];
+        taker = t.players.filter((p) => !p.isGK).sort((a2, c2) => this.spKey(c2) - this.spKey(a2))[0];
         const o = this.other(t), gk = this.gk(o), lim = this.fx(t, x) - 5;
         for (const p of this.ps) {
           if (p === taker || p === gk) continue;
@@ -1492,7 +1504,12 @@ class Match {
         }
         if (gk) { gk.x = this.wx(o, 0.5); gk.y = 11; gk.vx = gk.vy = 0; }
         taker.x = x - t.dir * 0.7; taker.y = 11; taker.vx = taker.vy = 0; taker.face = t.dir > 0 ? 0 : Math.PI;
-      } else for (const p of t.players) { if (p.isGK) continue; const d = U.dist(p.x, p.y, x, y); if (d < bd) { bd = d; taker = p; } }
+      } else {
+        for (const p of t.players) { if (p.isGK) continue; const d = U.dist(p.x, p.y, x, y); if (d < bd) { bd = d; taker = p; } }
+        // 골문 20m 안 프리킥은 세트피스 키커가 직접 참
+        const kk = type === 'free' && U.dist(x, y, t.dir > 0 ? PITCH.L : 0, 11) < 20 && t.players.find((p) => !p.isGK && p.tr.has('세트피스 키커'));
+        if (kk) taker = kk; // 직접 걸어가서 참
+      }
       this.rs = { type, t, x, y, taker, t0: 0, ready: false };
       if (t.i === 0 && !this.auto) this.setCtrl(taker);
       for (const p of this.ps) p.aiT = 0;

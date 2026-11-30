@@ -263,7 +263,8 @@ class Shootout {
   wobbleAmp(info) {
     let a = 0.03 + (100 - this.sho(info)) / 100 * 0.5;
     if (this.sudden()) a *= info.traits.includes('해결사') ? 1.15 : 1.4;
-    if (info.traits.includes('피니셔')) a *= 0.75;
+    if (info.traits.includes('세트피스 키커')) a *= 0.7;
+    else if (info.traits.includes('피니셔')) a *= 0.85;
     if (this.keeper().traits.includes('PK 장인')) a *= 1.25;
     if (info.foot !== 'B' && Math.sign(this.aim.u) === -this.natural(info) && Math.abs(this.aim.u) > 0.3) a *= 1 + (5 - info.wf) * 0.06;
     return a;
@@ -619,7 +620,7 @@ class Shootout {
     if (info) {
       g.font = '500 11px "Noto Sans KR", sans-serif'; g.fillStyle = '#C9D6CF';
       const nth = this.n[this.turn] + 1;
-      const tr = info.traits.filter((x) => x === '피니셔' || x === '해결사');
+      const tr = info.traits.filter((x) => x === '세트피스 키커' || x === '피니셔' || x === '해결사');
       g.fillText(T[this.turn].name + ' ' + nth + '번째 키커 · ' + info.name + ' · ' + footLabel(info) + ' · 슛 ' + this.sho(info) + (tr.length ? ' · ' + tr.join('·') : ''), 422, 40);
       // 골키퍼 능력치
       const gk = this.keeper(), gt = gk.isGK ? '반응 ' + gk.stats.rea + ' · 위치 ' + gk.stats.gpos : '';

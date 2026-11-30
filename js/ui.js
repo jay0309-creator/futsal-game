@@ -20,6 +20,7 @@ const posChip = (pos) => `<span class="chip pos ${pos}">${pos}</span>`;
 const condColor = (v) => (v >= 80 ? '#C8F04A' : v >= 60 ? '#F5C542' : '#FF9F43');
 const stamColor = (v) => (v >= 50 ? '#C8F04A' : '#FF9F43');
 const shoOf = (p) => (p.isGK ? Math.round(p.stats.kick * 0.55) : p.stats.sho);
+const pkKey = (p) => shoOf(p) + (p.traits.includes('세트피스 키커') ? 15 : 0);
 const today = () => { const d = new Date(); return d.getFullYear() + '.' + String(d.getMonth() + 1).padStart(2, '0') + '.' + String(d.getDate()).padStart(2, '0'); };
 function formSvg(f) {
   const S = FORMATIONS[f].slots;
@@ -939,12 +940,12 @@ const App = {
   pkOrder() {
     const m = this.match, t0 = m.teams[0];
     const infos = t0.players.map((p) => p.info);
-    const def = infos.slice().sort((a, b) => (a.isGK - b.isGK) || shoOf(b) - shoOf(a));
+    const def = infos.slice().sort((a, b) => (a.isGK - b.isGK) || pkKey(b) - pkKey(a));
     let order = [];
     const draw = () => {
       const rows = def.map((p) => {
         const n = order.indexOf(p.idx);
-        return `<div class="orow ${n >= 0 ? 'on' : ''}" data-a="k.tap" data-i="${p.idx}"><span class="no">${n >= 0 ? n + 1 : ''}</span>${posChip(p.pos)}<b>${U.esc(p.name)}</b><span style="font-size:10px;color:var(--mut)">${footLabel(p)}</span><span style="font-size:11px;width:56px;text-align:right">슛 <b>${shoOf(p)}</b></span></div>`;
+        return `<div class="orow ${n >= 0 ? 'on' : ''}" data-a="k.tap" data-i="${p.idx}"><span class="no">${n >= 0 ? n + 1 : ''}</span>${posChip(p.pos)}<b>${U.esc(p.name)}</b><span style="font-size:10px;color:var(--mut)">${footLabel(p)}${p.traits.includes('세트피스 키커') ? ' · 세트피스' : ''}</span><span style="font-size:11px;width:56px;text-align:right">슛 <b>${shoOf(p)}</b></span></div>`;
       }).join('');
       const d = document.createElement('div'); d.className = 'dim';
       d.innerHTML = `<div class="modal" style="width:520px;max-height:376px;gap:7px">
@@ -966,7 +967,7 @@ const App = {
     const m = this.match;
     const build = (t, ord) => {
       const infos = t.players.map((p) => p.info);
-      const sorted = infos.slice().sort((a, b) => (a.isGK - b.isGK) || shoOf(b) - shoOf(a));
+      const sorted = infos.slice().sort((a, b) => (a.isGK - b.isGK) || pkKey(b) - pkKey(a));
       const first = ord ? ord.map((i) => infos.find((p) => p.idx === i)) : [];
       const list = first.concat(sorted.filter((p) => !first.includes(p)));
       return { code: t.code, name: t.name, flag: t.flag, kit: t.kit, gkKit: t.gkKit, order: list, gk: infos.find((p) => p.isGK) || infos[0] };
