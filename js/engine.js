@@ -37,6 +37,15 @@ const STYLES = {
 const ORDERS = { attack: '전원 공격', keep: '볼 돌리기', press: '전방 압박', drop: '라인 내리기' };
 // 세부 지시 (AI가 공 가졌을 때): 패스 거리 · 슛 빈도
 const PASS_LEN = { short: '짧게', mid: '중간', long: '길게' };
+// 포메이션 간격: 스타일의 폭·라인 위에 곱함 (좌우 = 가로 폭, 앞뒤 = 줄 사이 거리)
+const SPACE_W = { narrow: '좁게', mid: '보통', wide: '넓게' };
+const SPACE_D = { tight: '촘촘', mid: '보통', long: '길게' };
+const SPACE_K = { narrow: 0.78, wide: 1.22, tight: 0.75, long: 1.3, mid: 1 };
+const FORM_C = {};
+function formCenter(f) { // 포메이션 자리들의 앞뒤 중심 (간격을 늘리고 줄일 기준점)
+  if (!FORM_C[f]) { const S = FORMATIONS[f].slots; FORM_C[f] = [0, 1].map((i) => S.reduce((a, s) => a + s[i], 0) / S.length); }
+  return FORM_C[f];
+}
 const SHOT_FREQ = { low: '아껴서', mid: '보통', high: '많이' };
 // 난이도 7단계: 상대가 강해지는 건 주로 반응·판단(react)과 압박·태클(tackleRate, pressN/pressD)
 const LEVELS = [null,
@@ -118,7 +127,7 @@ class Match {
     const t = {
       i, code: tc.code, name: T.name, flag: T.flag, kit: tc.kit, gkKit: tc.gkKit, kitPat: T.pattern && tc.kit === T.kit ? T.pattern : null, dir: i === 0 ? 1 : -1,
       formation: tc.formation, style: tc.style, cond: tc.cond || {}, stam: {}, mins: {}, bench: tc.bench.slice(),
-      subs: [], order: null, orderT: 0, orderCd: 0, fouls: 0, passLen: PASS_LEN[tc.passLen] ? tc.passLen : 'mid', shotFreq: SHOT_FREQ[tc.shotFreq] ? tc.shotFreq : 'mid', players: [], ph: 'loose', pressers: [], chaser: null, supporter: null,
+      subs: [], order: null, orderT: 0, orderCd: 0, fouls: 0, passLen: PASS_LEN[tc.passLen] ? tc.passLen : 'mid', shotFreq: SHOT_FREQ[tc.shotFreq] ? tc.shotFreq : 'mid', spW: SPACE_W[tc.spW] ? tc.spW : 'mid', spD: SPACE_D[tc.spD] ? tc.spD : 'mid', players: [], ph: 'loose', pressers: [], chaser: null, supporter: null,
     };
     t.players = tc.lineup.map((idx) => this.mkPlayer(t, idx));
     // slotted: 선발 명단의 필드 선수 순서 = 포메이션 자리 순서 (사용자가 직접 배치)
@@ -855,6 +864,8 @@ class Match {
     const t = this.teams[ti];
     if (k === 'passLen' && PASS_LEN[v]) t.passLen = v;
     if (k === 'shotFreq' && SHOT_FREQ[v]) t.shotFreq = v;
+    if (k === 'spW' && SPACE_W[v]) t.spW = v;
+    if (k === 'spD' && SPACE_D[v]) t.spD = v;
   }
   issueOrder(t, id) {
     if (t.orderCd > 0) return false;
@@ -927,7 +938,9 @@ class Match {
   }
   slotPos(t, k) {
     const b = this.ball, S = STYLES[t.style], ord = t.order;
-    const F = FORMATIONS[t.formation].slots[k] || [.3, .6, .5];
+    let F = FORMATIONS[t.formation].slots[k] || [.3, .6, .5];
+    const kd = SPACE_K[t.spD] || 1;
+    if (kd !== 1) { const C = formCenter(t.formation); F = [C[0] + (F[0] - C[0]) * kd, C[1] + (F[1] - C[1]) * kd, F[2]]; }
     const bf = this.fx(t, b.x);
     const ph = t.ph === 'loose' ? (t.lastPh || 'loose') : t.ph; // 루즈볼 땐 직전 모양 유지
     let af, w;
@@ -940,6 +953,7 @@ class Match {
       w = Math.min(S.width, 1.05) * 0.9 * (ord === 'drop' ? 0.85 : 1);
     } else { af = U.clamp(bf / 44 * 0.7, 0.1, 0.8); w = S.width; }
     af = U.clamp(af, 0, 1.15);
+    w *= SPACE_K[t.spW] || 1;
     // 공격 땐 앞선수는 더 높게, 뒷선수는 조금 낮게 → 세로로 길게
     if (ph === 'att') af = U.clamp(af + (F[1] - 0.62) * 0.6, 0, 1.15);
     let f = U.lerp(F[0], F[1], af) * 44;

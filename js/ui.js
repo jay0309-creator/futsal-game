@@ -36,8 +36,9 @@ const stamColor = (v) => (v >= 50 ? '#C8F04A' : '#FF9F43');
 const shoOf = (p) => (p.isGK ? Math.round(p.stats.kick * 0.55) : p.stats.sho);
 const pkKey = (p) => shoOf(p) + (p.traits.includes('세트피스 키커') ? 15 : 0);
 const today = () => { const d = new Date(); return d.getFullYear() + '.' + String(d.getMonth() + 1).padStart(2, '0') + '.' + String(d.getDate()).padStart(2, '0'); };
-function formSvg(f) {
-  const S = FORMATIONS[f].slots;
+function formSvg(f, sp) {
+  const kd = sp ? SPACE_K[sp[1]] || 1 : 1, kw = sp ? SPACE_K[sp[0]] || 1 : 1, C = formCenter(f), cm = (C[0] + C[1]) / 2;
+  const S = FORMATIONS[f].slots.map((s) => [cm + ((s[0] + s[1]) / 2 - cm) * kd, cm + ((s[0] + s[1]) / 2 - cm) * kd, U.clamp(0.5 + (s[2] - 0.5) * kw, 0.06, 0.94)]);
   return `<svg width="70" height="40" viewBox="0 0 70 40" aria-hidden="true"><rect x="1" y="1" width="68" height="38" rx="3" fill="#1E7A46" stroke="rgba(255,255,255,.5)"/><line x1="35" y1="1" x2="35" y2="39" stroke="rgba(255,255,255,.35)"/><circle cx="5.5" cy="20" r="2.6" fill="#F5C542"/>${S.map((s) => `<circle cx="${(6 + (U.lerp(s[0], s[1], .5) - .2) / .55 * 58).toFixed(1)}" cy="${(4 + s[2] * 32).toFixed(1)}" r="2.8" fill="#C8F04A"/>`).join('')}</svg>`;
 }
 function gkColor(gk, a, b) {
@@ -46,6 +47,11 @@ function gkColor(gk, a, b) {
 }
 
 // 감독 모드 세부 지시 (패스 거리 · 슛 빈도) 버튼 묶음. act = data-a 이름
+// 포메이션 간격 (좌우 · 앞뒤) — 직접 플레이·감독 모드 공통
+function spaceSeg(act, spW, spD) {
+  const seg = (k, map, cur) => `<div class="seg pseg">${Object.keys(map).map((v) => `<button data-a="${act}" data-k="${k}" data-v="${v}" class="${cur === v ? 'on' : ''}">${map[v]}</button>`).join('')}</div>`;
+  return `<div class="plan"><span>좌우</span>${seg('spW', SPACE_W, spW)}</div><div class="plan"><span>앞뒤</span>${seg('spD', SPACE_D, spD)}</div>`;
+}
 function planSeg(act, passLen, shotFreq) {
   const seg = (k, map, cur) => `<div class="seg pseg">${Object.keys(map).map((v) => `<button data-a="${act}" data-k="${k}" data-v="${v}" class="${cur === v ? 'on' : ''}">${map[v]}</button>`).join('')}</div>`;
   return `<div class="plan"><span>패스</span>${seg('passLen', PASS_LEN, passLen)}</div><div class="plan"><span>슛</span>${seg('shotFreq', SHOT_FREQ, shotFreq)}</div>`;
@@ -253,10 +259,10 @@ const App = {
       const formation = last ? last.formation : '2-2', style = last ? last.style : '전방압박', leg = this.myLeg(team);
       const lu = legStart(team, autoLineup(team, teamPool(team, leg), formation, null, N_SUB_FRIENDLY, style), leg);
       if (leg != null && !lu.starters.includes(leg) && !lu.subs.includes(leg)) lu.subs[lu.subs.length - 1] = leg;
-      last = { team, opp, level: last ? last.level : st.level, starters: lu.starters, subs: lu.subs, formation, style, passLen: last && last.passLen, shotFreq: last && last.shotFreq };
+      last = { team, opp, level: last ? last.level : st.level, starters: lu.starters, subs: lu.subs, formation, style, passLen: last && last.passLen, shotFreq: last && last.shotFreq, spW: last && last.spW, spD: last && last.spD };
     }
     const oppLeg = st.legend ? aiLegend(last.opp) : null;
-    this.startMatch({ league: st.league || 'nation', mode: st.mode, level: last.level, team: last.team, opp: last.opp, starters: last.starters, subs: last.subs, formation: last.formation, style: last.style, slotted: !!last.slotted, passLen: last.passLen, shotFreq: last.shotFreq, oppLeg, legend: !!st.legend });
+    this.startMatch({ league: st.league || 'nation', mode: st.mode, level: last.level, team: last.team, opp: last.opp, starters: last.starters, subs: last.subs, formation: last.formation, style: last.style, slotted: !!last.slotted, passLen: last.passLen, shotFreq: last.shotFreq, spW: last.spW, spD: last.spD, oppLeg, legend: !!st.legend });
   },
 
   // ───── 국가 선택 ─────
@@ -541,10 +547,10 @@ const App = {
         },
         next: () => {
           if (!valid()) return;
-          const tactic = { formation: st.formation, style: st.style, passLen: st.passLen, shotFreq: st.shotFreq };
+          const tactic = { formation: st.formation, style: st.style, passLen: st.passLen, shotFreq: st.shotFreq, spW: st.spW, spD: st.spD };
           if (kind === 'entry') {
             const ts = TEAM_STYLE[code] || '점유형';
-            Object.assign(tactic, { style: ts, formation: STYLE_FORM[ts][0], passLen: 'mid', shotFreq: 'mid' });
+            Object.assign(tactic, { style: ts, formation: STYLE_FORM[ts][0], passLen: 'mid', shotFreq: 'mid', spW: 'mid', spD: 'mid' });
             const entry = infos.filter((p) => sel[p.idx] === 1).map((p) => p.idx);
             this.tour = Tour.create({ league: st.league || 'nation', mode: st.mode, type: st.tourType, level: st.level, team: code, entry, tactic, legend: myLeg != null, leg: myLeg });
             U.store.set('tour_' + st.mode + this.lgSuf(), this.tour);
@@ -601,8 +607,10 @@ const App = {
     const lvl = kind === 'tmatch' ? Tour.level(tr) : st.level;
     const steps = kind === 'entry' ? ['국가', '전술', '엔트리', '대진'] : kind === 'friendly' ? ['국가', '상대', '전술', '선수'] : null;
     const mgrMode = kind === 'tmatch' ? tr.mode === 'manager' : st.mode === 'manager';
-    if (kind === 'tmatch' && st.tacKey2 !== tr.started) { st.passLen = tr.tactic.passLen; st.shotFreq = tr.tactic.shotFreq; st.tacKey2 = tr.started; }
-    else if (kind === 'friendly' && !st.planSet) { const last = this.getLast(); if (last && last.team === code) { st.passLen = last.passLen; st.shotFreq = last.shotFreq; } st.planSet = true; }
+    if (kind === 'tmatch' && st.tacKey2 !== tr.started) { st.passLen = tr.tactic.passLen; st.shotFreq = tr.tactic.shotFreq; st.spW = tr.tactic.spW; st.spD = tr.tactic.spD; st.tacKey2 = tr.started; }
+    else if (kind === 'friendly' && !st.planSet) { const last = this.getLast(); if (last && last.team === code) { st.passLen = last.passLen; st.shotFreq = last.shotFreq; st.spW = last.spW; st.spD = last.spD; } st.planSet = true; }
+    if (!SPACE_W[st.spW]) st.spW = 'mid';
+    if (!SPACE_D[st.spD]) st.spD = 'mid';
     if (!PASS_LEN[st.passLen]) st.passLen = 'mid';
     if (!SHOT_FREQ[st.shotFreq]) st.shotFreq = 'mid';
     const draw = () => {
@@ -618,7 +626,8 @@ const App = {
         <div style="flex:1;display:flex;gap:12px;min-height:0">
           <div style="flex:1;display:flex;flex-direction:column;gap:6px;min-width:0">
             <div class="lbl">포메이션 · 골키퍼 + 필드 4명</div>
-            <div class="forms f5">${Object.keys(FORMATIONS).map((f) => `<button class="form ${st.formation === f ? 'on' : ''}" data-a="form" data-v="${f}">${formSvg(f)}<b>${f}</b><span>${FORMATIONS[f].label}</span></button>`).join('')}</div>
+            <div class="forms f5">${Object.keys(FORMATIONS).map((f) => `<button class="form ${st.formation === f ? 'on' : ''}" data-a="form" data-v="${f}">${formSvg(f, st.formation === f ? [st.spW, st.spD] : null)}<b>${f}</b><span>${FORMATIONS[f].label}</span></button>`).join('')}</div>
+            <div class="plans">${spaceSeg('space', st.spW, st.spD)}</div>
             <div class="lbl">팀 스타일</div>
             <div class="styles s2">${Object.keys(STYLES).map((s) => `<button class="sty ${st.style === s ? 'on' : ''}" data-a="sty" data-v="${s}"><b>${s}</b><span>${STYLE_KEY_TXT[STYLES[s].key]}</span></button>`).join('')}</div>
             <div style="font-size:10.5px;color:var(--mut2);line-height:1.45"><b style="color:var(--tx)">${st.style}</b> · ${S.desc}</div>
@@ -636,6 +645,7 @@ const App = {
         form: (d) => { st.formation = d.v; draw(); },
         sty: (d) => { st.style = d.v; draw(); },
         plan: (d) => { st[d.k] = d.v; draw(); },
+        space: (d) => { st[d.k] = d.v; draw(); },
         next: () => this.squad(kind),
       });
     };
@@ -663,7 +673,7 @@ const App = {
     this.ui.style.display = 'none';
     this.match = new Match({
       mode: c.mode, level: c.level, practice: !!c.practice, teams: [
-        { code: c.team, lineup: c.starters, bench: c.subs, kit: myKit, gkKit: myGk, formation: c.formation, style: c.style, cond: c.cond ? Object.assign({}, c.cond) : {}, slotted: !!c.slotted, passLen: c.passLen, shotFreq: c.shotFreq },
+        { code: c.team, lineup: c.starters, bench: c.subs, kit: myKit, gkKit: myGk, formation: c.formation, style: c.style, cond: c.cond ? Object.assign({}, c.cond) : {}, slotted: !!c.slotted, passLen: c.passLen, shotFreq: c.shotFreq, spW: c.spW, spD: c.spD },
         { code: c.opp, lineup: ol.starters, bench: ol.subs, passLen: (STYLE_PLAN[ot.style] || [])[0], shotFreq: (STYLE_PLAN[ot.style] || [])[1], kit: opKit, gkKit: U.colorDist(opGk, myGk) < 60 ? gkColor('#8E44AD', myKit, opKit) : opGk, formation: ot.formation, style: ot.style },
       ],
     });
@@ -894,9 +904,10 @@ const App = {
     const fit = teamFit(t.code, fitOrd, t.formation, t.style, true);
     let body;
     if (tab === 'tac') {
-      body = `<div style="flex:1;display:flex;flex-direction:column;gap:8px;min-height:0">
+      body = `<div style="flex:1;display:flex;flex-direction:column;gap:6px;min-height:0">
           <div class="lbl">포메이션</div>
-          <div class="forms f5">${Object.keys(FORMATIONS).map((f) => `<button class="form ${t.formation === f ? 'on' : ''}" data-a="p.form" data-v="${f}">${formSvg(f)}<b>${f}</b><span>${FORMATIONS[f].label}</span></button>`).join('')}</div>
+          <div class="forms f5">${Object.keys(FORMATIONS).map((f) => `<button class="form ${t.formation === f ? 'on' : ''}" data-a="p.form" data-v="${f}">${formSvg(f, t.formation === f ? [t.spW, t.spD] : null)}<b>${f}</b><span>${FORMATIONS[f].label}</span></button>`).join('')}</div>
+          <div class="plans">${spaceSeg('p.space', t.spW, t.spD)}</div>
           <div class="lbl">팀 스타일</div>
           <div class="seg" style="flex-wrap:wrap">${Object.keys(STYLES).map((x) => `<button data-a="p.sty" data-v="${x}" class="${t.style === x ? 'on' : ''}" style="flex:1 0 22%;font-size:10.5px;padding:0 2px">${x}</button>`).join('')}</div>
           ${m.auto || m.mode === 'manager' ? `<div class="plans">${planSeg('p.plan', t.passLen, t.shotFreq)}</div>` : ''}
@@ -944,6 +955,7 @@ const App = {
       'p.form': (x) => { m.setTactic(0, x.v, null); this.psel = null; this.drawPanel(); },
       'p.sty': (x) => { m.setTactic(0, null, x.v); this.drawPanel(); },
       'p.plan': (x) => { m.setPlan(0, x.k, x.v); this.drawPanel(); },
+      'p.space': (x) => { m.setPlan(0, x.k, x.v); this.drawPanel(); },
       'p.on': (x) => {
         const i = +x.i, a = this.psel, P = this.planOf(t);
         const A = P.find((p) => p.idx === a), B = P.find((p) => p.idx === i);
