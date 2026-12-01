@@ -165,13 +165,25 @@ const Tour = {
   level(tr) { return tr.type === 'challenge' ? Math.min(MAX_LV, tr.level + tr.round) : tr.level; },
   userMatch(tr) { return tr.rounds[tr.round].find((m) => m.a === tr.team || m.b === tr.team); },
   opp(tr) { const m = this.userMatch(tr); return m.a === tr.team ? m.b : m.a; },
-  // 개인 기록 (득점·도움). key = 'CODE:idx'
-  addStat(tr, code, idx, k) {
-    if (idx == null || idx < 0) return;
+  // 개인 기록 (득점·도움·태클·가로채기·킬패스). key = 'CODE:idx'
+  addStat(tr, code, idx, k, n) {
+    if (idx == null || idx < 0 || n === 0) return;
     tr.stats = tr.stats || {};
     const key = code + ':' + idx;
     const e = tr.stats[key] || (tr.stats[key] = { code, idx, g: 0, a: 0 });
-    e[k]++;
+    e[k] = (e[k] || 0) + (n == null ? 1 : n);
+  },
+  // 시뮬레이션 경기의 태클·가로채기·킬패스: 수비/패스 능력치·포지션 비중으로 나눠 줌 (직접 한 경기는 실제 기록)
+  simDef(tr, code) {
+    const tac = (tr.tac && tr.tac[code]) || { formation: '2-2' };
+    const lg = tr.legend && tr.leg ? tr.leg[code] : null, lu = legStart(code, autoLineup(code, teamPool(code, lg), tac.formation, null, 5, tac.style), lg);
+    const pool = lu.starters.concat(lu.subs).map((i) => playerInfo(code, i)).filter((p) => !p.isGK);
+    const wpick = (wf) => { const ws = pool.map(wf), tot = ws.reduce((x, y) => x + y, 0); let r = Math.random() * tot; for (let i = 0; i < pool.length; i++) { r -= ws[i]; if (r <= 0) return pool[i]; } return pool[pool.length - 1]; };
+    const on = (p) => (lu.starters.includes(p.idx) ? 1 : 0.45);
+    const dW = { DF: 1, MF: 0.75, FW: 0.2 }, kW = { MF: 1, FW: 0.6, DF: 0.3 };
+    for (let k = poisson(3.5); k > 0; k--) this.addStat(tr, code, wpick((p) => Math.pow(p.stats.def / 70, 4) * dW[p.pos] * on(p)).idx, 'tk');
+    for (let k = poisson(11); k > 0; k--) this.addStat(tr, code, wpick((p) => Math.pow(p.stats.def / 70, 4) * dW[p.pos] * on(p)).idx, 'itc');
+    for (let k = poisson(1.5); k > 0; k--) this.addStat(tr, code, wpick((p) => Math.pow(p.stats.pas / 70, 4) * kW[p.pos] * on(p)).idx, 'kp');
   },
   // 시뮬레이션 경기 득점자: 선발+교체 중 슛 능력치·포지션 비중으로 뽑음
   simScorers(tr, code, n) {
@@ -192,9 +204,10 @@ const Tour = {
   simFull(tr, x) {
     Object.assign(x, this.sim(x.a, x.b));
     this.simScorers(tr, x.a, x.sa); this.simScorers(tr, x.b, x.sb);
+    this.simDef(tr, x.a); this.simDef(tr, x.b);
   },
   finished(tr) { const r = tr.rounds[tr.rounds.length - 1]; return tr.rounds.length === 4 && r.length === 1 && !!r[0].w; },
-  // 시상: 골든볼(MVP)·골든부츠(득점왕)·도움왕·골든글러브(최우수 골키퍼)
+  // 시상: 골든볼(MVP)·골든부츠(득점왕)·도움왕·플레이메이커(킬패스 1위)·최우수 수비수·골든글러브(최우수 골키퍼)
   awards(tr) {
     const st = Object.values(tr.stats || {});
     const reach = {};
@@ -204,7 +217,8 @@ const Tour = {
     const ovr = (e) => playerInfo(e.code, e.idx).ovr;
     const boot = st.slice().sort((x, y) => y.g - x.g || y.a - x.a || prog(y.code) - prog(x.code) || ovr(y) - ovr(x))[0] || null;
     const ast = st.slice().sort((x, y) => y.a - x.a || y.g - x.g || prog(y.code) - prog(x.code) || ovr(y) - ovr(x))[0] || null;
-    const mvpScore = (e) => e.g * 3 + e.a * 2 + prog(e.code) * 1.5 + ovr(e) / 25;
+    const n0 = (v) => v || 0;
+    const mvpScore = (e) => e.g * 3 + e.a * 2 + n0(e.kp) + (n0(e.tk) + n0(e.itc)) * 0.3 + prog(e.code) * 1.5 + ovr(e) / 25;
     const mvp = st.slice().sort((x, y) => mvpScore(y) - mvpScore(x))[0] || null;
     // 골든글러브: 4강 이상 팀 중 경기당 실점이 가장 적은 팀의 주전 골키퍼
     const conc = {}, games = {};
@@ -220,8 +234,19 @@ const Tour = {
     if (gc === tr.team && tr.lineup) gkIdx = tr.lineup.starters.find((i) => playerInfo(gc, i).isGK);
     if (gkIdx == null) { const tac = (tr.tac && tr.tac[gc]) || { formation: '2-2' }; gkIdx = autoLineup(gc, teamPool(gc, tr.legend && tr.leg ? tr.leg[gc] : null), tac.formation, null, 5).starters[0]; }
     const glove = { code: gc, idx: gkIdx, conceded: conc[gc], games: games[gc] };
+    // 무실점 경기 수 (팀)
+    const cs = {};
+    tr.rounds.forEach((r) => r.forEach((m) => { if (m.sa == null) return; if (m.sb === 0) cs[m.a] = (cs[m.a] || 0) + 1; if (m.sa === 0) cs[m.b] = (cs[m.b] || 0) + 1; }));
+    // 최우수 수비수: 수비수 중 태클 + 가로채기 + 무실점 경기×2
+    const defScore = (e) => n0(e.tk) + n0(e.itc) + n0(cs[e.code]) * 2;
+    const dfs = st.filter((e) => playerInfo(e.code, e.idx).pos === 'DF' && n0(e.tk) + n0(e.itc) > 0);
+    const dfb = dfs.sort((x, y) => defScore(y) - defScore(x) || prog(y.code) - prog(x.code) || ovr(y) - ovr(x))[0];
+    const def = dfb ? Object.assign({}, dfb, { tk: n0(dfb.tk), itc: n0(dfb.itc), cs: n0(cs[dfb.code]) }) : null;
+    // 플레이메이커: 킬패스 1위 (같으면 도움, 팀 성적)
+    const pmb = st.filter((e) => n0(e.kp) > 0).sort((x, y) => n0(y.kp) - n0(x.kp) || y.a - x.a || prog(y.code) - prog(x.code) || ovr(y) - ovr(x))[0];
+    const pm = pmb ? Object.assign({}, pmb, { kp: n0(pmb.kp) }) : null;
     const top = st.filter((e) => e.g > 0).sort((x, y) => y.g - x.g || y.a - x.a).slice(0, 5);
-    return { mvp, boot, ast, glove, top, champ };
+    return { mvp, boot, ast, glove, top, champ, def, pm };
   },
   sim(a, b) {
     const ra = TEAMS[a].ovr, rb = TEAMS[b].ovr;
@@ -247,10 +272,11 @@ const Tour = {
     return true;
   },
   // res: {my, op, pk:[my,op]|null}, mins: {idx: 초}, used: [출전 명단 = 엔트리 10명]
-  record(tr, res, mins, used, half, goals) {
+  record(tr, res, mins, used, half, goals, pst) {
     const m = this.userMatch(tr);
     const meA = m.a === tr.team;
     const oppCode = meA ? m.b : m.a;
+    (pst || []).forEach((P, ti) => { for (const idx in P || {}) for (const k of ['tk', 'itc', 'kp']) this.addStat(tr, ti === 0 ? tr.team : oppCode, +idx, k, P[idx][k] || 0); });
     for (const g of goals || []) {
       if (g.own) continue;
       const code = g.team === 0 ? tr.team : oppCode;

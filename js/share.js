@@ -4,6 +4,8 @@ const AW = [
   { k: 'mvp', t: '골든볼', s: '대회 MVP', c: '#F5C542', line: (e) => `${e.g}골 ${e.a}도움` },
   { k: 'boot', t: '골든부츠', s: '득점왕', c: '#F5C542', line: (e) => `${e.g}골 ${e.a}도움` },
   { k: 'ast', t: '도움왕', s: '어시스트 1위', c: '#C9D6CF', line: (e) => `${e.a}도움 ${e.g}골` },
+  { k: 'pm', t: '플레이메이커', s: '킬패스 1위', c: '#8FD3FF', line: (e) => `킬패스 ${e.kp}` },
+  { k: 'def', t: '최우수 수비수', s: '태클·가로채기', c: '#9FE0B0', line: (e) => `태클 ${e.tk} · 가로채기 ${e.itc}` },
   { k: 'glove', t: '골든글러브', s: '최우수 골키퍼', c: '#7FD3FF', line: (e) => `${e.games}경기 ${e.conceded}실점` },
 ];
 
@@ -158,19 +160,19 @@ async function champImage(tr) {
   const aw = tx('시상식', 708, 72, { w: 700, s: 26 });
   tx('대회 전체 기록', 708 + aw + 12, 74, { s: 18, c: MUT });
   AW.forEach((a, i) => {
-    const cx = 708 + (i % 2) * 423, cy = 104 + Math.floor(i / 2) * 178, e = D.A[a.k], mine = e && e.code === tr.team;
-    rr(cx, cy, 409, 164, 20, CARD, mine ? ACC : LINE, 2);
-    trophy(cx + 37, cy + 36, 26, a.c);
-    const t1 = tx(a.t, cx + 58, cy + 37, { w: 700, s: 22, c: a.c });
-    tx(a.s, cx + 58 + t1 + 10, cy + 38, { s: 16, c: MUT });
-    if (mine) { rr(cx + 409 - 24 - 74, cy + 24, 74, 26, 13, ACC); tx('우리 팀', cx + 409 - 24 - 37, cy + 37, { w: 900, s: 14, c: BG, a: 'center' }); }
-    if (!e) { tx('해당 없음', cx + 24, cy + 106, { s: 18, c: MUT }); return; }
+    const cx = 708 + (i % 2) * 423, cy = 100 + Math.floor(i / 2) * 118, e = D.A[a.k], mine = e && e.code === tr.team;
+    rr(cx, cy, 409, 108, 18, CARD, mine ? ACC : LINE, 2);
+    trophy(cx + 33, cy + 27, 22, a.c);
+    const t1 = tx(a.t, cx + 52, cy + 28, { w: 700, s: 20, c: a.c });
+    tx(a.s, cx + 52 + t1 + 10, cy + 29, { s: 15, c: MUT });
+    if (mine) { rr(cx + 409 - 22 - 70, cy + 15, 70, 24, 12, ACC); tx('우리 팀', cx + 409 - 22 - 35, cy + 27, { w: 900, s: 13, c: BG, a: 'center' }); }
+    if (!e) { tx('해당 없음', cx + 22, cy + 74, { s: 17, c: MUT }); return; }
     const p = playerInfo(e.code, e.idx);
-    fl(e.code, cx + 24, cy + 92, 48, 32);
-    const sw = tx(a.line(e), cx + 409 - 24, cy + 110, { w: 900, s: 24, a: 'right' });
-    const mx = 409 - 86 - 24 - sw - 14;
-    tx(p.name, cx + 86, cy + 96, { f: DISP, s: 38, c: p.legend ? LGOLD : TX, max: mx });
-    tx(`${TEAMS[e.code].name} · ${p.pos}${p.legend ? ' · 레전드' : ''}`, cx + 86, cy + 134, { s: 16, c: MUT2, max: mx });
+    fl(e.code, cx + 22, cy + 56, 42, 28);
+    const sw = tx(a.line(e), cx + 409 - 22, cy + 72, { w: 900, s: 21, a: 'right' });
+    const mx = 409 - 78 - 22 - sw - 12;
+    tx(p.name, cx + 78, cy + 64, { f: DISP, s: 28, c: p.legend ? LGOLD : TX, max: mx });
+    tx(`${TEAMS[e.code].name} · ${p.pos}${p.legend ? ' · 레전드' : ''}`, cx + 78, cy + 91, { s: 14, c: MUT2, max: mx });
   });
   rr(708, 460, 832, 318, 20, CARD);
   tx('득점 순위', 732, 490, { w: 700, s: 16, c: MUT });

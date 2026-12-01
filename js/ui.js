@@ -658,6 +658,13 @@ const App = {
   },
 
   // ───── 경기 ─────
+  popFx(text, e, now, mine) {
+    this.popT = this.popT || {};
+    const grp = text === '킬패스!' ? 'kp' : 'def', gap = grp === 'def' ? 2500 : 1500;
+    if (now - (this.popT[grp] || -9e9) < gap) return;
+    this.popT[grp] = now;
+    this.ren.addFx({ kind: 'text', text, x: e.x, y: e.y, color: e.team === 0 ? (mine || '#C8F04A') : '#C9D6CF', dur: 700 }, now);
+  },
   startMatch(c) {
     this.prac = null; this.rep = null;
     c.league = TEAMS[c.team].club ? 'club' : 'nation'; // 기록을 국가대항전/클럽 대항전으로 나눠 저장
@@ -784,7 +791,7 @@ const App = {
       else if (e.type === 'end') { this.updHud(); m.paused = true; setTimeout(() => this.endMatch(), 900); }
       else if (e.type === 'save') { const g = m.gk(m.teams[e.team]); if (g) { this.ren.addFx({ kind: 'text', text: '선방!', x: g.x, y: g.y, color: e.team === 0 ? '#C8F04A' : '#FF9F43' }, now); this.cast(`${g.name} 선방!`); } }
       else if (e.type === 'post') { this.ren.addFx({ kind: 'text', text: '골대!', x: m.ball.x, y: m.ball.y, color: '#F5C542' }, now); this.cast('골대 맞고 나옵니다!'); }
-      else if (e.type === 'tackle' && e.ok) { this.ren.addFx({ kind: 'burst', x: e.x, y: e.y, dur: 350, color: e.team === 0 ? '#C8F04A' : '#FF9F43' }, now); if (e.name) this.cast(`${e.name}, 공 뺏었습니다`); if (e.team === 0) this.vib(25); }
+      else if (e.type === 'tackle' && e.ok) { this.ren.addFx({ kind: 'burst', x: e.x, y: e.y, dur: 350, color: e.team === 0 ? '#C8F04A' : '#FF9F43' }, now); this.popFx('태클!', e, now); if (e.name) this.cast(`${e.name}, 공 뺏었습니다`); if (e.team === 0) this.vib(25); }
       else if (e.type === 'shot') {
         const where = e.ot ? '원터치 슛' : e.one ? '1:1 슛' : e.d >= 10 ? '중거리 슛' : e.d < 6 ? '골문 앞 슛' : '슛';
         const foot = e.foot === 'B' ? '' : (e.foot === 'L') !== !!e.weak ? '왼발 ' : '오른발 ';
@@ -795,6 +802,8 @@ const App = {
       else if (e.type === 'chip') { this.ren.addFx({ kind: 'text', text: '칩슛!', x: e.x, y: e.y, color: '#F5C542', dur: 900 }, now); if (e.name) this.cast(`${e.name}, 키퍼 키 넘기는 칩슛!`); }
       else if (e.type === 'oneshot') this.ren.addFx({ kind: 'text', text: '1:1', x: e.x, y: e.y, color: '#F5C542', dur: 700 }, now);
       else if (e.type === 'onetouch') this.ren.addFx({ kind: 'text', text: '원터치!', x: e.x, y: e.y, color: '#C8F04A', dur: 600 }, now);
+      else if (e.type === 'intercept') this.popFx('가로채기!', e, now);
+      else if (e.type === 'killpass') { this.popFx('킬패스!', e, now, '#F5C542'); if (e.name && e.team === 0) this.cast(`${e.name}의 킬패스!`); }
       else if (e.type === 'foul') {
         const T = m.teams[e.team];
         this.ren.addFx({ kind: 'text', text: '반칙', x: e.x, y: e.y, color: '#FF6B6B', dur: 900 }, now);
@@ -1082,7 +1091,7 @@ const App = {
     const rec = this.rec(c.mode, c.league);
     if (c.tour) {
       const tr = this.tour;
-      Tour.record(tr, res, Object.assign({}, m.minutes(0)), this.used, m.halfLen, m.goals.map((g) => Object.assign({}, g)));
+      Tour.record(tr, res, Object.assign({}, m.minutes(0)), this.used, m.halfLen, m.goals.map((g) => Object.assign({}, g)), [m.teams[0].pst || {}, m.teams[1].pst || {}]);
       if (tr.status !== 'on' && !tr.recorded) {
         rec.tp++;
         if (tr.status === 'champ') { tr.date = today(); rec.champs.unshift({ team: tr.team, level: tr.level, type: tr.type, date: tr.date, legend: !!tr.legend }); tr.nth = rec.champs.length; }
@@ -1110,14 +1119,14 @@ const App = {
     const sc = (ti) => RT[ti].map((e) => {
       const s = e.s, bits = [];
       if (s.g) bits.push(s.g + '골'); if (s.a) bits.push(s.a + '도움');
-      if (e.isGK) bits.push('선방 ' + s.sv); else { if (s.ps) bits.push('패스 ' + s.pok + '/' + s.ps); if (s.tk) bits.push('태클 ' + s.tk); }
+      if (e.isGK) bits.push('선방 ' + s.sv); else { if (s.kp) bits.push('킬패스 ' + s.kp); if (s.tk) bits.push('태클 ' + s.tk); if (s.itc) bits.push('가로채기 ' + s.itc); if (s.ps) bits.push('패스 ' + s.pok + '/' + s.ps); }
       const isMom = mom && e === mom;
       return `<div style="display:flex;align-items:center;gap:5px;height:19px">${posChip(e.pos)}<b style="min-width:0;max-width:92px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:10.5px">${nmH(e)}</b>${isMom ? '<span class="chip" style="background:var(--gold);color:#0F1A17;height:15px">MOM</span>' : ''}<span style="flex:1;font-size:9px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${bits.join(' · ')}</span><b style="width:26px;text-align:right;color:${rCol(e.r)}">${e.r.toFixed(1)}</b></div>`;
     }).join('') || '<div style="color:var(--mut)">-</div>';
     const pt = m.stats.poss[0] + m.stats.poss[1] || 1;
     const p0 = Math.round(m.stats.poss[0] / pt * 100);
     const row = (k, a, b) => `<b>${a}</b><span class="k">${k}</span><b>${b}</b>`;
-    const stats = { shots: m.stats.shots.slice(), onT: m.stats.onT.slice(), passes: m.stats.passes.slice(), ok: m.stats.passOk.slice(), tk: m.stats.tackles.slice() };
+    const stats = { shots: m.stats.shots.slice(), onT: m.stats.onT.slice(), passes: m.stats.passes.slice(), ok: m.stats.passOk.slice(), tk: m.stats.tackles.slice(), itc: (m.stats.itc || [0, 0]).slice(), kp: (m.stats.kp || [0, 0]).slice() };
     const pct = (i) => (stats.passes[i] ? Math.round(stats.ok[i] / stats.passes[i] * 100) + '%' : '-');
     const mc = this.mc;
     this.set(`<div class="scr" style="align-items:center">
@@ -1130,7 +1139,7 @@ const App = {
       </div>
       <div style="display:flex;gap:10px;width:100%;flex:1;min-height:0">
         <div class="card scroll" style="flex:1;min-width:0;padding:6px 10px;font-size:11px;display:flex;flex-direction:column;gap:1px"><div class="lbl">선수 평점</div>${sc(0)}</div>
-        <div class="card stbl" style="width:220px;padding:8px 10px;align-content:start">${row('슈팅', stats.shots[0], stats.shots[1])}${row('유효 슈팅', stats.onT[0], stats.onT[1])}${row('점유율', p0 + '%', (100 - p0) + '%')}${row('패스', stats.passes[0], stats.passes[1])}${row('패스 성공', pct(0), pct(1))}${row('태클 성공', stats.tk[0], stats.tk[1])}</div>
+        <div class="card stbl" style="width:220px;padding:8px 10px;align-content:start">${row('슈팅', stats.shots[0], stats.shots[1])}${row('유효 슈팅', stats.onT[0], stats.onT[1])}${row('점유율', p0 + '%', (100 - p0) + '%')}${row('패스', stats.passes[0], stats.passes[1])}${row('패스 성공', pct(0), pct(1))}${row('태클 성공', stats.tk[0], stats.tk[1])}${row('가로채기', stats.itc[0], stats.itc[1])}${row('킬패스', stats.kp[0], stats.kp[1])}</div>
         <div class="card scroll" style="flex:1;min-width:0;padding:6px 10px;font-size:11px;display:flex;flex-direction:column;gap:1px"><div class="lbl">선수 평점</div>${sc(1)}</div>
       </div>
       <div style="display:flex;gap:8px">${c.tour ? '<button class="btn pri" data-a="brk">대진표로</button>' : '<button class="btn" data-a="home">메인으로</button><button class="btn pri" data-a="again">다시 하기</button>'}</div>
@@ -1208,10 +1217,10 @@ const App = {
     const tr = this.tour, T = TEAMS[tr.team], D = champData(tr);
     const awd = AW.map((a) => {
       const e = D.A[a.k], mine = e && e.code === tr.team;
-      const h = `<div class="h">${IC.trophy(13, a.c)}<b style="color:${a.c}">${a.t}</b><span>${a.s}</span>${mine ? '<i>우리 팀</i>' : ''}</div>`;
+      const h = `<div class="h"><b style="color:${a.c}">${a.t}</b><span>${a.s}</span></div>`;
       if (!e) return `<div class="cw">${h}<div class="na">해당 없음</div></div>`;
       const p = playerInfo(e.code, e.idx);
-      return `<div class="cw ${mine ? 'me' : ''}">${h}<div class="p">${flag(e.code, 22, 16)}<div class="n"><b class="disp">${nmH(p)}</b><span>${TEAMS[e.code].name} · ${p.pos}${p.legend ? ' · 레전드' : ''}</span></div><em>${a.line(e)}</em></div></div>`;
+      return `<div class="cw ${mine ? 'me' : ''}">${h}${flag(e.code, 20, 14)}<div class="n"><b class="disp">${nmH(p)}</b><span>${TEAMS[e.code].name} · ${p.pos}</span></div><em>${a.line(e).replace(' · ', '<br>')}</em></div>`;
     }).join('');
     const top = D.A.top.map((e, i) => { const p = playerInfo(e.code, e.idx); return `<div class="tr ${e.code === tr.team ? 'me' : ''}"><b>${i + 1}</b>${flag(e.code, 18, 13)}<span class="nm">${nmH(p)} <small>· ${TEAMS[e.code].name}</small></span><b>${e.g}골</b><small>${e.a}도움</small></div>`; }).join('') || '<div class="na">득점 기록이 없어요</div>';
     const pkS = (q) => (q.pk ? `승부차기 ${q.pk[0]}:${q.pk[1]}` : '');
@@ -1259,11 +1268,10 @@ const App = {
     const A = Tour.awards(tr);
     const mine = (e) => e && e.code === tr.team;
     const card = (title, sub, e, line, color) => {
-      if (!e) return `<div class="card" style="flex:1;padding:12px"><div class="lbl">${title}</div><div style="color:var(--mut);font-size:11px;margin-top:8px">해당 없음</div></div>`;
+      if (!e) return `<div class="card" style="padding:7px 10px"><div class="lbl">${title}</div><div style="color:var(--mut);font-size:11px;margin-top:8px">해당 없음</div></div>`;
       const p = playerInfo(e.code, e.idx);
-      return `<div class="card" style="flex:1;min-width:0;padding:10px 12px;display:flex;flex-direction:column;gap:5px;${mine(e) ? 'border-color:var(--acc);box-shadow:0 0 0 2px rgba(200,240,74,.2)' : ''}">
-        <div style="display:flex;align-items:center;gap:6px;color:${color}">${IC.trophy(16, color)}<b style="font-size:11.5px">${title}</b></div>
-        <div style="font-size:9px;color:var(--mut)">${sub}</div>
+      return `<div class="card" style="min-width:0;padding:7px 10px;display:flex;flex-direction:column;gap:3px;${mine(e) ? 'border-color:var(--acc);box-shadow:0 0 0 2px rgba(200,240,74,.2)' : ''}">
+        <div style="display:flex;align-items:center;gap:6px;color:${color}">${IC.trophy(15, color)}<b style="font-size:11.5px">${title}</b><span style="font-size:9px;color:var(--mut)">${sub}</span></div>
         <div style="display:flex;align-items:center;gap:7px;margin-top:2px">${flag(e.code, 26, 20)}<div style="min-width:0"><div class="disp" style="font-size:16px;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${nmH(p)}</div><div style="font-size:9.5px;color:var(--mut2)">${TEAMS[e.code].name} · ${p.pos}</div></div></div>
         <div style="font-size:11px;font-weight:700;color:var(--tx)">${line}</div></div>`;
     };
@@ -1272,15 +1280,12 @@ const App = {
       <div class="hdr"><button class="back" data-a="brk" aria-label="대진표로">${IC.back}</button><h2>시상식</h2>
         <span style="font-size:11px;color:var(--mut2);display:flex;align-items:center;gap:6px">우승 ${flag(A.champ, 20, 15)} <b style="color:var(--gold)">${TEAMS[A.champ].name}</b></span>
         <button class="btn sm" data-a="home" style="margin-left:auto">메인으로</button></div>
-      <div style="display:flex;gap:8px">
-        ${card('골든볼', '대회 MVP', A.mvp, A.mvp ? `${A.mvp.g}골 ${A.mvp.a}도움` : '', '#F5C542')}
-        ${card('골든부츠', '득점왕', A.boot, A.boot ? `${A.boot.g}골 · ${A.boot.a}도움` : '', '#F5C542')}
-        ${card('도움왕', '어시스트 1위', A.ast, A.ast ? `${A.ast.a}도움 · ${A.ast.g}골` : '', '#C9D6CF')}
-        ${card('골든글러브', '최우수 골키퍼', A.glove, `${A.glove.games}경기 ${A.glove.conceded}실점`, '#7FD3FF')}
+      <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px">
+        ${AW.map((a) => card(a.t, a.s, A[a.k], A[a.k] ? a.line(A[a.k]) : '', a.c)).join('')}
       </div>
       <div class="card" style="flex:1;min-height:0;padding:8px 12px;display:flex;flex-direction:column;gap:2px">
         <div class="lbl" style="margin-bottom:2px">득점 순위</div>${top || '<div style="color:var(--mut);font-size:11px">득점 기록이 없어요</div>'}
-        <div style="margin-top:auto;font-size:9px;color:var(--mut)">직접 한 경기는 실제 득점·도움, 나머지 경기는 선수 능력치로 계산한 기록 · 골든볼은 득점·도움·팀 성적 종합</div>
+        <div style="margin-top:auto;font-size:9px;color:var(--mut)">직접 한 경기는 실제 기록, 나머지 경기는 선수 능력치로 계산한 기록 · 골든볼은 득점·도움·킬패스·수비·팀 성적 종합</div>
       </div></div>`, { brk: () => this.bracket(), home: () => this.main() });
   },
 

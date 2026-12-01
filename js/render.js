@@ -204,9 +204,9 @@ class Renderer {
       const k = (now - f.t0) / f.dur;
       g.globalAlpha = 1 - k;
       if (f.kind === 'text') {
-        g.font = '900 13px "Noto Sans KR", sans-serif'; g.textAlign = 'center';
+        g.font = '900 11.5px "Noto Sans KR", sans-serif'; g.textAlign = 'center';
         g.lineWidth = 3; g.strokeStyle = 'rgba(15,26,23,.9)';
-        const y = this.Y(f.y) - 22 - k * 14;
+        const y = this.Y(f.y) - 20 - k * 12;
         g.strokeText(f.text, this.X(f.x), y); g.fillStyle = f.color || '#fff'; g.fillText(f.text, this.X(f.x), y);
       } else if (f.kind === 'burst') {
         g.strokeStyle = f.color || '#fff'; g.lineWidth = 2;
