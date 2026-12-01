@@ -1209,7 +1209,7 @@ const App = {
         <div class="hd"><b class="disp">5:5 풋살</b>${D.title} · ${D.date}</div>
         <div class="hero"><div class="disp big">${IC.trophy(34, '#F5C542')}우승</div>
           <div class="tm">${flag(tr.team, 32, 24)}<b class="disp">${T.name}</b></div>
-          <div class="chips">${D.chips.map((c) => `<span>${c}</span>`).join('')}${D.leg ? `<span class="lg">레전드 · ${U.esc(D.leg)}</span>` : ''}</div></div>
+          <div class="chips">${D.chips.map((c) => `<span>${c}</span>`).join('')}${D.leg ? `<span class="lg">레전드 · ${U.esc(D.leg)}</span>` : ''}</div>${D.extra.length ? `<div class="chips">${D.extra.map(([c, k]) => `<span class="${k}">${U.esc(c)}</span>`).join('')}</div>` : ''}</div>
         ${fin ? `<div class="fin"><div class="s">${flag(tr.team, 24, 18)}<b>${T.name}</b></div><div class="c"><small>결승${fin.pk ? ' · ' + pkS(fin) : ''}</small><b class="disp">${fin.my} : ${fin.op}</b></div><div class="s r"><b>${TEAMS[fin.opp].name}</b>${flag(fin.opp, 24, 18)}</div></div>` : ''}
         <div class="rds">${rest.map((q) => `<div><small>${q.round}</small>${flag(q.opp, 18, 13)}<b>${TEAMS[q.opp].name}</b>${q.pk ? `<em>${pkS(q)}</em>` : ''}<strong>${q.my} : ${q.op}</strong></div>`).join('')}</div>
       </div>

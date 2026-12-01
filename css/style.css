@@ -302,7 +302,7 @@ button{font-family:inherit;cursor:pointer;color:inherit;border:none;background:n
 .chp .hero{display:flex;flex-direction:column;align-items:center;gap:3px}
 .chp .big{display:flex;align-items:center;gap:6px;font-size:40px;line-height:1;color:var(--gold)}
 .chp .tm{display:flex;align-items:center;gap:8px}.chp .tm b{font-size:21px;font-weight:400}
-.chp .chips{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;margin-top:2px}.chp .chips span{font-size:9px;font-weight:700;padding:3px 8px;border-radius:999px;background:var(--card2);color:var(--mut2)}.chp .chips .lg{background:rgba(242,201,76,.16);color:#F2C94C}
+.chp .chips{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;margin-top:2px}.chp .chips span{font-size:9px;font-weight:700;padding:3px 8px;border-radius:999px;background:var(--card2);color:var(--mut2)}.chp .chips .lg{background:rgba(242,201,76,.16);color:#F2C94C}.chp .chips .nth{background:rgba(245,197,66,.16);color:var(--gold)}.chp .chips .badge{background:rgba(200,240,74,.14);color:var(--acc)}
 .chp .fin{display:flex;align-items:center;justify-content:space-between;padding:6px 12px;border-radius:12px;background:var(--card);border:1.5px solid var(--line2)}
 .chp .fin .s{display:flex;align-items:center;gap:6px;width:100px;min-width:0;font-size:12px}.chp .fin .s b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.chp .fin .s.r{justify-content:flex-end}.chp .fin .s.r b{color:var(--mut2)}
 .chp .fin .c{display:flex;flex-direction:column;align-items:center}.chp .fin .c small{font-size:8.5px;font-weight:700;color:var(--mut)}.chp .fin .c b{font-size:24px;line-height:1;font-weight:400}

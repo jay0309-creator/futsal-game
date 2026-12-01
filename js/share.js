@@ -19,6 +19,14 @@ function champData(tr) {
     if (my > op) w++; else if (my < op) l++; else d++;
     path.push({ round: ROUND_NAMES[ri], opp: meA ? m.b : m.a, my, op, pk });
   });
+  // 기록 배지: 전승(승부차기 없이) · 무실점 · 대회 최다 득점
+  const badges = [];
+  if (path.length === 4 && d === 0) badges.push('전승 우승');
+  const cs = path.filter((q) => q.op === 0).length;
+  if (path.length === 4 && ga === 0) badges.push('무실점 우승'); else if (cs >= 2) badges.push(`무실점 ${cs}경기`);
+  const tg = {};
+  tr.rounds.forEach((r) => r.forEach((m) => { if (m.sa == null) return; tg[m.a] = (tg[m.a] || 0) + m.sa; tg[m.b] = (tg[m.b] || 0) + m.sb; }));
+  if (gf > 0 && Object.keys(tg).every((c) => c === tr.team || tg[c] < gf)) badges.push('대회 최다 득점');
   path.reverse(); // 결승이 맨 위, 16강이 맨 아래
   const club = !!TEAMS[tr.team].club, legIdx = tr.legend && tr.leg ? tr.leg[tr.team] : null;
   return {
@@ -27,6 +35,10 @@ function champData(tr) {
     date: tr.date || today(),
     chips: [tr.mode === 'manager' ? '감독 모드' : '직접 플레이', tr.type === 'challenge' ? `도전 · 난이도 ${tr.level}→${Math.min(MAX_LV, tr.level + 3)}` : `일반 · 난이도 ${tr.level}`],
     leg: legIdx != null ? playerInfo(tr.team, legIdx).name : null,
+    // 두 번째 줄: [글자, 종류] — nth 금색, tac 기본, badge 라임
+    extra: (tr.nth ? [[`통산 ${tr.nth}번째 우승`, 'nth']] : [])
+      .concat(tr.tactic ? [[`${tr.tactic.formation} · ${tr.tactic.style}`, 'tac']] : [])
+      .concat(badges.map((b) => [b, 'badge'])),
   };
 }
 
@@ -99,39 +111,47 @@ async function champImage(tr) {
   // 왼쪽: 우승 팀 · 결승 · 4강 → 16강
   const hw = tx('5:5 풋살', 60, 70, { f: DISP, s: 32, c: ACC });
   tx(`${D.title} · ${D.date}`, 60 + hw + 14, 72, { s: 20, c: MUT });
-  trophy(360, 154, 84, GOLD);
-  tx('우승', 360, 262, { f: DISP, s: 116, c: GOLD, a: 'center' });
+  trophy(360, 140, 68, GOLD);
+  tx('우승', 360, 232, { f: DISP, s: 100, c: GOLD, a: 'center' });
   font(0, 54, DISP);
   const nw = Math.min(x.measureText(T.name).width, 470), tw = 66 + 16 + nw, sx = 360 - tw / 2;
-  fl(tr.team, sx, 337, 66, 44);
-  tx(T.name, sx + 82, 361, { f: DISP, s: 54, max: 470 });
-  const chips = D.chips.map((c) => [c, false]).concat(D.leg ? [[`레전드 · ${D.leg}`, true]] : []);
-  font(700, 18);
-  const cws = chips.map(([c]) => x.measureText(c).width + 28);
-  let cx0 = 360 - (cws.reduce((a, b) => a + b, 0) + 8 * (chips.length - 1)) / 2;
-  chips.forEach(([c, lg], i) => {
-    rr(cx0, 402, cws[i], 38, 19, lg ? 'rgba(242,201,76,.16)' : CARD2);
-    tx(c, cx0 + cws[i] / 2, 422, { w: 700, s: 18, c: lg ? LGOLD : MUT2, a: 'center' });
-    cx0 += cws[i] + 8;
-  });
-  const [fin, ...rest] = D.path;
+  fl(tr.team, sx, 306, 66, 44);
+  tx(T.name, sx + 82, 330, { f: DISP, s: 54, max: 470 });
+  const CHIP = { meta: [CARD2, MUT2], leg: ['rgba(242,201,76,.16)', LGOLD], nth: ['rgba(245,197,66,.16)', GOLD], tac: [CARD2, MUT2], badge: ['rgba(200,240,74,.14)', ACC] };
+  let cy = 372;
+  const chipRow = (list) => {
+    if (!list.length) return;
+    let fs = 18, cws;
+    for (;;) { font(700, fs); cws = list.map(([c]) => x.measureText(c).width + fs * 1.5); if (cws.reduce((a, b) => a + b, 0) + 8 * (list.length - 1) <= 600 || fs <= 13) break; fs--; }
+    let cx0 = 360 - (cws.reduce((a, b) => a + b, 0) + 8 * (list.length - 1)) / 2;
+    list.forEach(([c, k], i) => {
+      rr(cx0, cy, cws[i], 36, 18, CHIP[k][0]);
+      tx(c, cx0 + cws[i] / 2, cy + 19, { w: 700, s: fs, c: CHIP[k][1], a: 'center' });
+      cx0 += cws[i] + 8;
+    });
+    cy += 44;
+  };
+  chipRow(D.chips.map((c) => [c, 'meta']).concat(D.leg ? [[`레전드 · ${D.leg}`, 'leg']] : []));
+  chipRow(D.extra);
+  const fy = cy + 12, [fin, ...rest] = D.path;
   if (fin) {
-    rr(60, 462, 600, 112, 22, CARD, LINE2, 2);
-    fl(tr.team, 88, 502, 48, 32);
-    tx(T.name, 148, 519, { w: 900, s: 26, max: 130 });
-    fl(fin.opp, 584, 502, 48, 32);
-    tx(TEAMS[fin.opp].name, 572, 519, { w: 900, s: 26, c: MUT2, a: 'right', max: 130 });
-    tx(`결승${fin.pk ? ` · 승부차기 ${fin.pk[0]}:${fin.pk[1]}` : ''}`, 360, 490, { w: 700, s: 16, c: MUT, a: 'center' });
-    tx(`${fin.my} : ${fin.op}`, 360, 534, { f: DISP, s: 56, a: 'center' });
+    rr(60, fy, 600, 104, 22, CARD, LINE2, 2);
+    fl(tr.team, 88, fy + 38, 48, 32);
+    tx(T.name, 148, fy + 55, { w: 900, s: 26, max: 130 });
+    fl(fin.opp, 584, fy + 38, 48, 32);
+    tx(TEAMS[fin.opp].name, 572, fy + 55, { w: 900, s: 26, c: MUT2, a: 'right', max: 130 });
+    tx(`결승${fin.pk ? ` · 승부차기 ${fin.pk[0]}:${fin.pk[1]}` : ''}`, 360, fy + 26, { w: 700, s: 16, c: MUT, a: 'center' });
+    tx(`${fin.my} : ${fin.op}`, 360, fy + 68, { f: DISP, s: 54, a: 'center' });
   }
+  const ry0 = fy + 116, step = Math.min(58, (778 - ry0 + 8) / 3), rh = step - 8;
   rest.forEach((p, i) => {
-    const y = 590 + i * 66;
-    rr(60, y, 600, 56, 14, CARD);
-    tx(p.round, 82, y + 29, { w: 700, s: 18, c: MUT });
-    fl(p.opp, 140, y + 17, 33, 22);
-    tx(TEAMS[p.opp].name, 186, y + 29, { w: 700, s: 21, max: 250 });
-    const sw = tx(`${p.my} : ${p.op}`, 636, y + 29, { w: 900, s: 22, a: 'right' });
-    if (p.pk) tx(`승부차기 ${p.pk[0]}:${p.pk[1]}`, 636 - sw - 14, y + 29, { s: 17, c: MUT, a: 'right' });
+    const y = ry0 + i * step, m = y + rh / 2 + 1;
+    rr(60, y, 600, rh, 14, CARD);
+    tx(p.round, 82, m, { w: 700, s: 18, c: MUT });
+    fl(p.opp, 140, m - 11, 33, 22);
+    tx(TEAMS[p.opp].name, 186, m, { w: 700, s: 21, max: 250 });
+    const sw = tx(`${p.my} : ${p.op}`, 636, m, { w: 900, s: 22, a: 'right' });
+    if (p.pk) tx(`승부차기 ${p.pk[0]}:${p.pk[1]}`, 636 - sw - 14, m, { s: 17, c: MUT, a: 'right' });
   });
 
   // 오른쪽: 시상 4개 + 득점 순위
