@@ -295,3 +295,27 @@ button{font-family:inherit;cursor:pointer;color:inherit;border:none;background:n
 .cbadge{display:inline-flex;align-items:center;justify-content:center;border-radius:6px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.2);flex:none;overflow:hidden}
 .cbadge b{font-weight:900;letter-spacing:.02em;text-shadow:0 1px 2px rgba(0,0,0,.5);line-height:1}
 .ngrid.club .nf{height:96px}#stage.tall .ngrid.club .nf{height:120px}
+/* 우승 화면: 공유 이미지와 같은 배치 (왼쪽 우승·결승·4강→16강, 오른쪽 시상·득점 순위) */
+.chp{flex-direction:row;gap:14px;overflow:hidden;background:radial-gradient(ellipse at 22% 32%,#2A3416 0%,var(--bg) 52%)}
+.chp .lc{width:300px;flex-shrink:0;display:flex;flex-direction:column;gap:7px;justify-content:center}
+.chp .hd{font-size:9.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.chp .hd b{font-size:12px;font-weight:400;color:var(--acc);margin-right:6px}
+.chp .hero{display:flex;flex-direction:column;align-items:center;gap:3px}
+.chp .big{display:flex;align-items:center;gap:6px;font-size:40px;line-height:1;color:var(--gold)}
+.chp .tm{display:flex;align-items:center;gap:8px}.chp .tm b{font-size:21px;font-weight:400}
+.chp .chips{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;margin-top:2px}.chp .chips span{font-size:9px;font-weight:700;padding:3px 8px;border-radius:999px;background:var(--card2);color:var(--mut2)}.chp .chips .lg{background:rgba(242,201,76,.16);color:#F2C94C}
+.chp .fin{display:flex;align-items:center;justify-content:space-between;padding:6px 12px;border-radius:12px;background:var(--card);border:1.5px solid var(--line2)}
+.chp .fin .s{display:flex;align-items:center;gap:6px;width:100px;min-width:0;font-size:12px}.chp .fin .s b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.chp .fin .s.r{justify-content:flex-end}.chp .fin .s.r b{color:var(--mut2)}
+.chp .fin .c{display:flex;flex-direction:column;align-items:center}.chp .fin .c small{font-size:8.5px;font-weight:700;color:var(--mut)}.chp .fin .c b{font-size:24px;line-height:1;font-weight:400}
+.chp .rds{display:flex;flex-direction:column;gap:4px}.chp .rds>div{display:flex;align-items:center;gap:7px;height:24px;padding:0 10px;border-radius:8px;background:var(--card);font-size:11px}
+.chp .rds small{width:22px;font-size:9px;font-weight:700;color:var(--mut)}.chp .rds em{margin-left:auto;font-style:normal;font-size:8.5px;color:var(--mut)}.chp .rds strong{font-weight:900}.chp .rds b+strong{margin-left:auto}
+.chp .rc{flex:1;min-width:0;display:flex;flex-direction:column;gap:7px;justify-content:center}
+.chp .aw{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.chp .cw{display:flex;flex-direction:column;gap:5px;min-width:0;padding:7px 10px;border-radius:11px;background:var(--card);border:1.5px solid var(--line)}.chp .cw.me{border-color:var(--acc)}
+.chp .cw .h{display:flex;align-items:center;gap:5px;font-size:11px}.chp .cw .h span{font-size:8.5px;color:var(--mut)}.chp .cw .h i{margin-left:auto;font-style:normal;font-size:8px;font-weight:900;padding:1px 6px;border-radius:999px;background:var(--acc);color:#0F1A17}
+.chp .cw .p{display:flex;align-items:center;gap:7px}.chp .cw .n{min-width:0;display:flex;flex-direction:column}.chp .cw .n b{font-size:15px;line-height:1.15;font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.chp .cw .n>span{font-size:8.5px;color:var(--mut2);white-space:nowrap}
+.chp .cw em{margin-left:auto;font-style:normal;font-size:11px;font-weight:900;white-space:nowrap}
+.chp .na{font-size:10px;color:var(--mut);padding:5px 0}
+.chp .tp{display:flex;flex-direction:column;padding:6px 10px;border-radius:11px;background:var(--card)}
+.chp .tr{display:flex;align-items:center;gap:7px;height:17px;font-size:10.5px}.chp .tr.me{color:var(--acc)}.chp .tr>b:first-child{width:12px;text-align:right}.chp .tr .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.chp .tr small{color:var(--mut)}.chp .tr>small:last-child{width:30px;text-align:right}
+.chp .ft{display:flex;align-items:center;gap:5px;font-size:9.5px;color:var(--mut2)}.chp .ft>span{margin-right:auto;white-space:nowrap}.chp .ft b{color:var(--tx)}
+#stage.tall .chp .lc{width:340px;gap:10px}#stage.tall .chp .big{font-size:52px;flex-direction:column}#stage.tall .chp .rc{gap:10px}#stage.tall .chp .rds>div{height:30px}#stage.tall .chp .tr{height:22px;font-size:11.5px}

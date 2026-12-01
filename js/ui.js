@@ -1073,7 +1073,7 @@ const App = {
       Tour.record(tr, res, Object.assign({}, m.minutes(0)), this.used, m.halfLen, m.goals.map((g) => Object.assign({}, g)));
       if (tr.status !== 'on' && !tr.recorded) {
         rec.tp++;
-        if (tr.status === 'champ') rec.champs.unshift({ team: tr.team, level: tr.level, type: tr.type, date: today(), legend: !!tr.legend });
+        if (tr.status === 'champ') { tr.date = today(); rec.champs.unshift({ team: tr.team, level: tr.level, type: tr.type, date: tr.date, legend: !!tr.legend }); tr.nth = rec.champs.length; }
         tr.recorded = true;
       }
       U.store.set('tour_' + tr.mode + this.lgSuf(tr.league), tr);
@@ -1193,16 +1193,44 @@ const App = {
     });
   },
   champion() {
-    const tr = this.tour;
-    const T = TEAMS[tr.team];
-    this.set(`<div class="scr" style="align-items:center;justify-content:center;background:radial-gradient(ellipse at center,#2A3416 0%,var(--bg) 65%)">
-      ${IC.trophy(84, '#F5C542')}
-      <div class="disp" style="font-size:47px;line-height:1;color:var(--gold)">우승!</div>
-      <div style="display:flex;align-items:center;gap:10px">${flag(tr.team, 48, 36)}<b class="disp" style="font-size:23.5px">${T.name}</b></div>
-      <div style="font-size:11px;color:var(--mut2)">${tr.mode === 'manager' ? '감독 모드' : '직접 플레이'} · ${tr.type === 'challenge' ? '도전 (난이도 ' + tr.level + '→' + Math.min(MAX_LV, tr.level + 3) + ')' : '일반 · 난이도 ' + tr.level} · ${today()} · 기록 저장됨</div>
-      ${tr.last ? `<div style="font-size:11.5px">결승 ${tr.last.res.my} : ${tr.last.res.op}${tr.last.res.pk ? ` (승부차기 ${tr.last.res.pk[0]}:${tr.last.res.pk[1]})` : ''} vs ${TEAMS[tr.last.opp].name}</div>` : ''}
-      <div style="display:flex;gap:8px;margin-top:6px"><button class="btn" data-a="brk">대진표 보기</button><button class="btn" data-a="rec">기록 보기</button><button class="btn pri" data-a="aw">시상식</button><button class="btn" data-a="home">메인으로</button></div>
-    </div>`, { brk: () => this.bracket(), rec: () => this.records(tr.mode), aw: () => this.awards(), home: () => this.main() });
+    const tr = this.tour, T = TEAMS[tr.team], D = champData(tr);
+    const awd = AW.map((a) => {
+      const e = D.A[a.k], mine = e && e.code === tr.team;
+      const h = `<div class="h">${IC.trophy(13, a.c)}<b style="color:${a.c}">${a.t}</b><span>${a.s}</span>${mine ? '<i>우리 팀</i>' : ''}</div>`;
+      if (!e) return `<div class="cw">${h}<div class="na">해당 없음</div></div>`;
+      const p = playerInfo(e.code, e.idx);
+      return `<div class="cw ${mine ? 'me' : ''}">${h}<div class="p">${flag(e.code, 22, 16)}<div class="n"><b class="disp">${nmH(p)}</b><span>${TEAMS[e.code].name} · ${p.pos}${p.legend ? ' · 레전드' : ''}</span></div><em>${a.line(e)}</em></div></div>`;
+    }).join('');
+    const top = D.A.top.map((e, i) => { const p = playerInfo(e.code, e.idx); return `<div class="tr ${e.code === tr.team ? 'me' : ''}"><b>${i + 1}</b>${flag(e.code, 18, 13)}<span class="nm">${nmH(p)} <small>· ${TEAMS[e.code].name}</small></span><b>${e.g}골</b><small>${e.a}도움</small></div>`; }).join('') || '<div class="na">득점 기록이 없어요</div>';
+    const pkS = (q) => (q.pk ? `승부차기 ${q.pk[0]}:${q.pk[1]}` : '');
+    const [fin, ...rest] = D.path;
+    this.set(`<div class="scr chp">
+      <div class="lc">
+        <div class="hd"><b class="disp">5:5 풋살</b>${D.title} · ${D.date}</div>
+        <div class="hero"><div class="disp big">${IC.trophy(34, '#F5C542')}우승</div>
+          <div class="tm">${flag(tr.team, 32, 24)}<b class="disp">${T.name}</b></div>
+          <div class="chips">${D.chips.map((c) => `<span>${c}</span>`).join('')}${D.leg ? `<span class="lg">레전드 · ${U.esc(D.leg)}</span>` : ''}</div></div>
+        ${fin ? `<div class="fin"><div class="s">${flag(tr.team, 24, 18)}<b>${T.name}</b></div><div class="c"><small>결승${fin.pk ? ' · ' + pkS(fin) : ''}</small><b class="disp">${fin.my} : ${fin.op}</b></div><div class="s r"><b>${TEAMS[fin.opp].name}</b>${flag(fin.opp, 24, 18)}</div></div>` : ''}
+        <div class="rds">${rest.map((q) => `<div><small>${q.round}</small>${flag(q.opp, 18, 13)}<b>${TEAMS[q.opp].name}</b>${q.pk ? `<em>${pkS(q)}</em>` : ''}<strong>${q.my} : ${q.op}</strong></div>`).join('')}</div>
+      </div>
+      <div class="rc">
+        <div class="lbl">시상식 <span style="font-weight:500">· 대회 전체 기록</span></div>
+        <div class="aw">${awd}</div>
+        <div class="tp"><div class="lbl">득점 순위</div>${top}</div>
+        <div class="ft"><span><b>${D.n}전 ${D.w}승${D.d ? ` ${D.d}무` : ''}</b> · ${D.gf}득점 ${D.ga}실점</span>
+          <button class="btn sm" data-a="brk">대진표</button><button class="btn sm" data-a="rec">기록</button><button class="btn sm pri" data-a="img">이미지 저장</button><button class="btn sm" data-a="home">메인으로</button></div>
+      </div>
+    </div>`, { brk: () => this.bracket(), rec: () => this.records(tr.mode), img: () => save(), home: () => this.main() });
+    // 공유 이미지는 미리 만들어 둠 (휴대폰 공유창은 누른 순간에 바로 열어야 해서)
+    const name = `futsal-champion-${tr.team}-${D.date.replace(/\./g, '')}.png`;
+    let blob = null;
+    const prep = champImage(tr).then((cv) => new Promise((r) => cv.toBlob(r, 'image/png'))).then((b) => (blob = b)).catch(() => null);
+    const save = async () => {
+      if (!blob) { this.toast('이미지 만드는 중…', 1200); await prep; }
+      if (!blob) return this.toast('이미지를 만들지 못했어요');
+      const r = await saveBlob(blob, name);
+      if (r === 'download') this.toast('이미지를 저장했어요');
+    };
     const scr = $('.scr', this.ui);
     for (let i = 0; i < 46; i++) {
       const c = document.createElement('i'); c.className = 'conf';
