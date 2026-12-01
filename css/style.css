@@ -290,3 +290,7 @@ button{font-family:inherit;cursor:pointer;color:inherit;border:none;background:n
 .lgc span{font-size:9px;color:var(--mut2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lgc .sg{color:var(--tx);font-size:9.5px;font-weight:700}
 .lgtr{align-self:flex-start;margin-top:2px;font-size:8.5px;font-weight:700;color:#F2C94C;background:rgba(242,201,76,.14);border-radius:5px;padding:1px 5px;border:0}
 .seg.sm button{height:28px;font-size:11px}
+/* 클럽 대항전: 엠블럼 대신 유니폼 색 배지 + 약칭 */
+.cbadge{display:inline-flex;align-items:center;justify-content:center;border-radius:6px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.2);flex:none;overflow:hidden}
+.cbadge b{font-weight:900;letter-spacing:.02em;text-shadow:0 1px 2px rgba(0,0,0,.5);line-height:1}
+.ngrid.club .nf{height:96px}#stage.tall .ngrid.club .nf{height:120px}

@@ -97,6 +97,13 @@ const PKF = (() => {
     if (!CHK[col]) { const c = document.createElement('canvas'); c.width = c.height = 16; const x = c.getContext('2d'); x.fillStyle = col; x.fillRect(0, 0, 16, 16); x.fillStyle = '#F2F2F2'; x.fillRect(0, 0, 8, 8); x.fillRect(8, 8, 8, 8); CHK[col] = c; }
     return ctx.createPattern(CHK[col], 'repeat');
   }
+  // 세로 줄무늬 유니폼
+  const STR = {};
+  function strPat(ctx, col, sc) {
+    const k = col + sc;
+    if (!STR[k]) { const c = document.createElement('canvas'); c.width = c.height = 16; const x = c.getContext('2d'); x.fillStyle = col; x.fillRect(0, 0, 16, 16); x.fillStyle = sc; x.fillRect(8, 0, 8, 16); STR[k] = c; }
+    return ctx.createPattern(STR[k], 'repeat');
+  }
   function flush(G, k0, items, opt) {
     if (!items.length || BB[0] > BB[2]) return;
     const k = Math.min(k0, Q >= 2 ? 2 : 1.25); // 사람 그림은 최대 2배 해상도로 (휴대폰 부담 줄이기)
@@ -113,7 +120,7 @@ const PKF = (() => {
         l.save(); l.translate(it.x, it.y); l.rotate(it.rot || 0); if (it.sx) l.scale(it.sx, 1);
         l.font = it.font; l.fillStyle = it.fill; l.textAlign = 'center'; l.textBaseline = 'middle'; l.fillText(it.text, 0, 0); l.restore();
       } else if (it.stroke) { l.strokeStyle = it.stroke; l.lineWidth = it.lw; l.lineCap = 'round'; l.stroke(it.p); }
-      else { l.fillStyle = it.fill.chk ? chkPat(l, it.fill.chk) : it.fill; l.fill(it.p); }
+      else { l.fillStyle = it.fill.chk ? chkPat(l, it.fill.chk) : it.fill.str ? strPat(l, it.fill.str[0], it.fill.str[1]) : it.fill; l.fill(it.p); }
     }
     l.globalAlpha = 1;
     o.setTransform(1, 0, 0, 1, 0, 0); o.globalCompositeOperation = 'source-over'; o.clearRect(0, 0, W, H); o.fillStyle = '#000'; o.fillRect(0, 0, W, H);
@@ -407,7 +414,7 @@ const PKF = (() => {
       it.push({ p: limbPath(sh, el, wr, sp(ARM, 1.18), s, fl), fill: C.skin });
       const d = nrm(wr.x - el.x, wr.y - el.y);
       it.push({ p: ell(P(wr.x + d.x * 4.5 * s, wr.y + d.y * 4.5 * s), 4.6 * s, 6.4 * s, Math.atan2(d.y, d.x) - Math.PI / 2), fill: C.skin });
-      it.push({ p: limbPath(sh, el, wr, sp(ARM, 1.42), s, fl, 0, 0.5), fill: C.pat === 'check' ? { chk: C.kit } : C.kit });
+      it.push({ p: limbPath(sh, el, wr, sp(ARM, 1.42), s, fl, 0, 0.5), fill: C.pat === 'check' ? { chk: C.kit } : C.pat && C.pat.startsWith('stripe:') ? { str: [C.kit, C.pat.slice(7)] } : C.kit });
     };
     let it;
     const backLegs = ['L', 'R'].filter((S) => back.includes('leg' + S)), frontLegs = ['L', 'R'].filter((S) => !back.includes('leg' + S));
@@ -426,7 +433,7 @@ const PKF = (() => {
     // 상의 + 이름·번호
     it = begin(); T.pts.forEach(track);
     const q = (dx, dy) => P(T.hp.x + (T.px.x * dx + T.ax.x * dy) * s, T.hp.y + (T.px.y * dx + T.ax.y * dy) * s), H = T.H;
-    it.push({ p: T.path, fill: C.pat === 'check' ? { chk: C.kit } : C.kit });
+    it.push({ p: T.path, fill: C.pat === 'check' ? { chk: C.kit } : C.pat && C.pat.startsWith('stripe:') ? { str: [C.kit, C.pat.slice(7)] } : C.kit });
     const col = new Path2D(); col.moveTo(q(-9, H + 3).x, q(-9, H + 3).y); col.quadraticCurveTo(q(0, H + 1).x, q(0, H + 1).y, q(9, H + 3).x, q(9, H + 3).y);
     it.push({ p: col, stroke: 'rgba(0,0,0,.4)', lw: 2.6 * s });
     const fold = new Path2D();

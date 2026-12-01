@@ -10,7 +10,12 @@ const GFX = {
     this.ball = new Image(); this.ball.onload = done; this.ball.onerror = done; this.ball.src = SPRITES.ball;
   },
   flag(code) {
-    const f = TEAMS[code].flag;
+    const T = TEAMS[code];
+    if (T.club) { // 클럽: 엠블럼 대신 유니폼 색 배지 + 약칭
+      if (!this.flags[code]) { const c = document.createElement('canvas'); c.width = 60; c.height = 42; const x = c.getContext('2d'); x.fillStyle = T.kit; x.fillRect(0, 0, 60, 42); if (T.pattern && T.pattern.startsWith('stripe:')) { x.fillStyle = T.pattern.slice(7); for (let i = 8; i < 60; i += 16) x.fillRect(i, 0, 8, 42); } x.fillStyle = 'rgba(0,0,0,.35)'; x.fillRect(0, 26, 60, 16); x.fillStyle = '#fff'; x.font = '800 13px sans-serif'; x.textAlign = 'center'; x.fillText(code, 30, 39); c.complete = true; c.naturalWidth = 60; this.flags[code] = c; }
+      return this.flags[code];
+    }
+    const f = T.flag;
     if (!this.flags[f]) { const im = new Image(); im.src = 'assets/flags/' + f + '.svg'; this.flags[f] = im; }
     return this.flags[f];
   },
@@ -28,7 +33,8 @@ const GFX = {
       const main = U.hex2rgb(color);
       const lum = (main[0] * .3 + main[1] * .59 + main[2] * .11) / 255;
       const dk = main.map((v) => Math.round(v * (lum > .8 ? .62 : .58)));
-      const wm = [242, 242, 242], wd = wm.map((v) => Math.round(v * .62)); // 체크무늬 흰 칸
+      const stp = pat && pat.startsWith('stripe:') ? U.hex2rgb(pat.slice(7)) : null; // 세로 줄무늬(유벤투스·아틀레티코·바르사·뉴캐슬)
+      const wm = stp || [242, 242, 242], wd = wm.map((v) => Math.round(v * .62)); // 체크무늬 흰 칸 / 줄무늬 색
       const lc = U.lookCols(look), tgt = [lc.hair, lc.hairD, lc.skin, lc.skinD].map(U.hex2rgb);
       const head = (i) => { // 틀의 머리·피부색과 가장 가까운 색이면 선수 팔레트로 교체
         let bi = -1, bd = 3600;
@@ -48,7 +54,7 @@ const GFX = {
         if (h < 0) h += 1;
         if (h < 0.03 || h > 0.085) { head(i); continue; }
         const t = U.clamp((v - 0.55) / (0.92 - 0.55), 0, 1);
-        const q = i >> 2, wh = pat === 'check' && ((((q % c.width) / 7) | 0) + (((q / c.width) / 7) | 0)) % 2 === 1;
+        const q = i >> 2, wh = stp ? (((q % c.width) / 9) | 0) % 2 === 1 : pat === 'check' && ((((q % c.width) / 7) | 0) + (((q / c.width) / 7) | 0)) % 2 === 1;
         const M = wh ? wm : main, D = wh ? wd : dk;
         a[i] = D[0] + (M[0] - D[0]) * t; a[i + 1] = D[1] + (M[1] - D[1]) * t; a[i + 2] = D[2] + (M[2] - D[2]) * t;
       }

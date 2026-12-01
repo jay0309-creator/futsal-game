@@ -2,6 +2,8 @@
 'use strict';
 const ROUND_NAMES = ['16강', '8강', '4강', '결승'];
 const TEAM_STYLE = { KOR: '전방압박', MEX: '하프 압박', CAN: '역습형', SUI: '밀집수비', USA: '전방압박', BRA: '측면공격', ARG: '점유형', COL: '측면공격', PAR: '밀집수비', FRA: '역습형', ENG: '하프 압박', ESP: '빠른 원터치', POR: '피보 플레이', BEL: '점유형', NOR: '피보 플레이', MAR: '하프 압박', EGY: '역습형', GER: '점유형', NED: '측면공격', JPN: '전방압박', CRO: '점유형', URU: '전방압박', SWE: '역습형' };
+// 클럽 전술 스타일: 실제 팀 성향 기준(추정)
+for (const c of CLUB_ORDER) TEAM_STYLE[c] = CLUBS[c].style;
 const STYLE_FORM = {
   '점유형': ['1-2-1', '2-2'], '역습형': ['3-1', '2-1-1'], '전방압박': ['2-2', '1-1-2'], '측면공격': ['1-2-1', '2-2'],
   '밀집수비': ['3-1', '2-1-1'], '피보 플레이': ['2-1-1', '1-2-1'], '하프 압박': ['2-2', '2-1-1'], '빠른 원터치': ['1-2-1', '2-2'],
@@ -138,7 +140,8 @@ function poisson(l) { let L = Math.exp(-l), k = 0, p = 1; do { k++; p *= Math.ra
 
 const Tour = {
   create(cfg) {
-    const others = U.shuffle(TEAM_ORDER.filter((c) => c !== cfg.team)).slice(0, 15);
+    const pool = cfg.league === 'club' ? CLUB_ORDER : TEAM_ORDER; // 클럽 대항전은 16팀 전부
+    const others = U.shuffle(pool.filter((c) => c !== cfg.team)).slice(0, 15);
     const teams = [cfg.team].concat(others);
     const sorted = teams.slice().sort((a, b) => TEAMS[b].ovr - TEAMS[a].ovr || Math.random() - .5);
     const seeds = sorted.slice(0, 4), rest = U.shuffle(sorted.slice(4));
@@ -154,7 +157,7 @@ const Tour = {
     const leg = {};
     if (cfg.legend) for (const c of teams) leg[c] = c === cfg.team ? (cfg.leg != null ? cfg.leg : aiLegend(c)) : aiLegend(c);
     return {
-      v: 2, mode: cfg.mode, type: cfg.type, level: cfg.level, team: cfg.team, entry: cfg.entry.slice(), legend: !!cfg.legend, leg,
+      v: 2, league: cfg.league || 'nation', mode: cfg.mode, type: cfg.type, level: cfg.level, team: cfg.team, entry: cfg.entry.slice(), legend: !!cfg.legend, leg,
       cond: Object.fromEntries(cfg.entry.map((i) => [i, 100])), lineup: null, tactic: cfg.tactic || { formation: '2-2', style: '점유형' },
       rounds: [r0], round: 0, status: 'on', tac, started: Date.now(), last: null,
     };
