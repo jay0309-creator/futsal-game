@@ -70,7 +70,7 @@ function playerInfo(code, idx) {
     code, idx, pos: r[0], name: r[1], isGK,
     stats: isGK ? { rea: s[0], gpos: s[1], kick: s[2] } : { spd: s[0], drb: s[1], pas: s[2], sho: s[3], def: s[4], sta: s[5] },
     raw: s, traits: r[3], foot: r[4], wf: r[5], footUnsure: !!r[6], bench: !!r[7], look: r[8],
-    ovr: playerOvr(r), legend: leg, role: leg ? r[10] : null,
+    ovr: playerOvr(r), legend: leg, role: leg ? r[10] : null, fk: leg && !!r[11],
   };
 }
 function playerOvr(r) {

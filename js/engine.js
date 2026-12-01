@@ -82,6 +82,7 @@ function segDist(px, py, ax, ay, bx, by) {
 // 레전드 전용 특성 → 경기 안에서는 기존 특성 두 개를 합친 효과로 풀어 씀
 function legTraits(info) {
   const tr = new Set(info.traits);
+  if (info.fk) tr.add('세트피스 키커'); // 칠라베르트: 골문 20m 안 프리킥 직접
   for (const t of info.traits) {
     const add = (info.isGK && LEG_TR_GK[t]) || LEG_TR[t];
     if (add) add.forEach((x) => tr.add(x));
@@ -128,7 +129,7 @@ class Match {
   mkPlayer(t, idx) {
     const info = playerInfo(t.code, idx);
     const s = info.isGK
-      ? { spd: 58, drb: 45, pas: info.stats.kick, sho: 35, def: 55, sta: 75, rea: info.stats.rea, gpos: info.stats.gpos, kick: info.stats.kick }
+      ? { spd: info.fk ? 64 : 58, drb: 45, pas: info.stats.kick, sho: info.fk ? info.stats.kick : 35, def: 55, sta: 75, rea: info.stats.rea, gpos: info.stats.gpos, kick: info.stats.kick } // 프리킥 차는 골키퍼는 슛 = 킥
       : Object.assign({ rea: 0, gpos: 0, kick: 0 }, info.stats);
     const base = t.cond[idx] != null ? t.cond[idx] : 100;
     const st = t.stam[idx] != null ? t.stam[idx] : base;
@@ -883,6 +884,7 @@ class Match {
         if (p.decT <= 0) this.decideCarrier(p);
         continue;
       }
+      if (p.isGK && this.phase === 'restart' && this.rs && this.rs.taker === p && !p.hands) { p.tx = b.x; p.ty = b.y; p.spr = true; this.steer(p); continue; } // 프리킥 차러 가는 골키퍼
       if (p.isGK) { this.gkUpdate(p, dt); this.steer(p); this.gkSmother(p, dt); continue; }
       if (this.phase === 'restart' && this.rs && this.rs.type === 'kickoff') { p.mx = p.my = 0; continue; }
       // 받을 공·루즈볼은 매 프레임 추적
@@ -1494,9 +1496,9 @@ class Match {
   }
   restartKick(p) {
     const t = p.t, o = this.other(t), lv = this.lvOf(t);
-    if (p.isGK) return this.gkDistribute(p);
     const rt = this.rs && this.rs.type;
-    if (rt === 'pen2' || (rt === 'free' && this.shotQ(p) > 0.3)) { this.shoot(p, this.autoPower(p), this.aiShotAim(p), Math.sqrt(lv.passErr)); return; }
+    if (p.isGK && !(p.info.fk && this.setPieceShot(p))) return this.gkDistribute(p);
+    if (rt === 'pen2' || (rt === 'free' && (this.shotQ(p) > 0.3 || (p.info.fk && this.setPieceShot(p))))) { this.shoot(p, this.autoPower(p), this.aiShotAim(p), Math.sqrt(lv.passErr)); return; } // 칠라베르트는 올라왔으면 무조건 직접 슛
     let best = null, bs = -9;
     for (const m of t.players) {
       if (m === p || m.isGK) continue;
@@ -1892,8 +1894,8 @@ class Match {
       } else {
         for (const p of t.players) { if (p.isGK) continue; const d = U.dist(p.x, p.y, x, y); if (d < bd) { bd = d; taker = p; } }
         // 골문 20m 안 프리킥은 세트피스 키커가 직접 참
-        const kk = type === 'free' && U.dist(x, y, t.dir > 0 ? PITCH.L : 0, 11) < 20 && t.players.find((p) => !p.isGK && p.tr.has('세트피스 키커'));
-        if (kk) taker = kk; // 직접 걸어가서 참
+        const kk = type === 'free' && U.dist(x, y, t.dir > 0 ? PITCH.L : 0, 11) < 20 && t.players.find((p) => (!p.isGK || p.info.fk) && p.tr.has('세트피스 키커'));
+        if (kk) taker = kk; // 직접 걸어가서 참 (칠라베르트는 골문을 비우고 올라옴)
       }
       this.rs = { type, t, x, y, taker, t0: 0, ready: false };
       if (t.i === 0 && !this.auto) this.setCtrl(taker);
@@ -1908,7 +1910,7 @@ class Match {
     const p = rs.taker, b = this.ball;
     if (!rs.ready) {
       const d = U.dist(p.x, p.y, b.x, b.y);
-      if (d < 0.6 || rs.t0 > 3) {
+      if (d < 0.6 || rs.t0 > (p.isGK ? 5.5 : 3)) { // 골키퍼가 멀리서 올라오면 조금 더 기다림
         if (d >= 0.6) { const a = Math.atan2(p.y - b.y, p.x - b.x); p.x = b.x + Math.cos(a) * 0.5; p.y = b.y + Math.sin(a) * 0.5; }
         p.state = 'ok';
         this.gainBall(p);
