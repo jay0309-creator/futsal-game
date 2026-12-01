@@ -66,7 +66,34 @@ function autoLineup(code, pool, formation, cond, nSub, style, condW) {
   const subs = rest.slice(0, nSub == null ? N_SUB_FRIENDLY : nSub);
   return { starters: [gks[0] ? gks[0].idx : st.pop().idx].concat(st.slice(0, N_FIELD).map((p) => p.idx)), subs: subs.map((p) => p.idx) };
 }
-function autoEntry(code, style) {
+// 컴퓨터 팀 레전드: 레전드가 둘이면 팀 스타일 핵심 능력치가 더 높은 쪽 (전방압박 → 활동량형, 점유형 → 패스형 …)
+function aiLegend(code) {
+  const L = legIdxs(code);
+  if (L.length <= 1) return L.length ? L[0] : null;
+  const key = STYLES[TEAM_STYLE[code] || '점유형'].key;
+  const v = (i) => { const p = playerInfo(code, i); return p.isGK ? 0 : p.stats[key]; };
+  return L.slice().sort((a, b) => v(b) - v(a))[0];
+}
+// 레전드는 늘 선발로: 자동 선발에서 빠지면 같은 포지션 중 종합이 가장 낮은 선발(없으면 필드 최하위, 골키퍼면 골키퍼)과 맞바꿈
+function legStart(code, lu, leg) {
+  if (leg == null || lu.starters.includes(leg)) return lu;
+  const info = (i) => playerInfo(code, i), L = info(leg), f = lu.starters.slice(1);
+  const low = (arr) => arr.slice().sort((a, b) => info(a).ovr - info(b).ovr)[0];
+  const same = f.filter((i) => info(i).pos === L.pos);
+  const out = L.isGK ? lu.starters[0] : same.length ? low(same) : low(f);
+  const starters = lu.starters.map((i) => (i === out ? leg : i));
+  const subs = [out].concat(lu.subs.filter((i) => i !== leg)).slice(0, Math.max(lu.subs.length, 1));
+  return { starters, subs };
+}
+// 선수 풀: 26명 + (레전드 모드면) 그 팀 레전드 한 명
+function teamPool(code, leg) { const a = TEAMS[code].players.map((_, i) => i); if (leg != null) a.push(leg); return a; }
+function autoEntry(code, style, leg) {
+  if (leg != null) { // 레전드가 한 자리 고정 → 나머지 9명 (레전드가 골키퍼면 둘째 골키퍼, 아니면 종합 가장 낮은 필드 선수가 빠짐)
+    const base = autoEntry(code, style), info = (i) => playerInfo(code, i);
+    const gks = base.filter((i) => info(i).isGK), field = base.filter((i) => !info(i).isGK);
+    const drop = info(leg).isGK ? gks[gks.length - 1] : field.slice().sort((x, y) => info(x).ovr - info(y).ovr)[0];
+    return [leg].concat(base.filter((i) => i !== drop));
+  }
   const infos = TEAMS[code].players.map((_, i) => playerInfo(code, i));
   const key = style && STYLES[style] ? STYLES[style].key : null;
   const sc = (p) => (key && !p.isGK ? p.ovr + keyZ(p, key) * 4 : p.ovr);
@@ -123,8 +150,11 @@ const Tour = {
     for (let i = 0; i < 8; i++) r0.push({ a: slots[i * 2], b: slots[i * 2 + 1] });
     const tac = {};
     for (const c of teams) tac[c] = aiTactic(c);
+    // 레전드 모드: 내 팀은 고른 레전드, 나머지는 팀 스타일에 맞춰 자동
+    const leg = {};
+    if (cfg.legend) for (const c of teams) leg[c] = c === cfg.team ? (cfg.leg != null ? cfg.leg : aiLegend(c)) : aiLegend(c);
     return {
-      v: 2, mode: cfg.mode, type: cfg.type, level: cfg.level, team: cfg.team, entry: cfg.entry.slice(),
+      v: 2, mode: cfg.mode, type: cfg.type, level: cfg.level, team: cfg.team, entry: cfg.entry.slice(), legend: !!cfg.legend, leg,
       cond: Object.fromEntries(cfg.entry.map((i) => [i, 100])), lineup: null, tactic: cfg.tactic || { formation: '2-2', style: '점유형' },
       rounds: [r0], round: 0, status: 'on', tac, started: Date.now(), last: null,
     };
@@ -143,7 +173,7 @@ const Tour = {
   // 시뮬레이션 경기 득점자: 선발+교체 중 슛 능력치·포지션 비중으로 뽑음
   simScorers(tr, code, n) {
     const tac = (tr.tac && tr.tac[code]) || { formation: '2-2' };
-    const lu = autoLineup(code, TEAMS[code].players.map((_, i) => i), tac.formation, null, 5, tac.style);
+    const lg = tr.legend && tr.leg ? tr.leg[code] : null, lu = legStart(code, autoLineup(code, teamPool(code, lg), tac.formation, null, 5, tac.style), lg);
     const pool = lu.starters.concat(lu.subs).map((i) => playerInfo(code, i)).filter((p) => !p.isGK);
     const wpick = (arr, wf) => { const ws = arr.map(wf), tot = ws.reduce((x, y) => x + y, 0); let r = Math.random() * tot; for (let i = 0; i < arr.length; i++) { r -= ws[i]; if (r <= 0) return arr[i]; } return arr[arr.length - 1]; };
     const sW = { FW: 1, MF: 0.5, DF: 0.18 }, aW = { MF: 1, FW: 0.7, DF: 0.4 };
@@ -185,7 +215,7 @@ const Tour = {
     const gc = semis[0];
     let gkIdx;
     if (gc === tr.team && tr.lineup) gkIdx = tr.lineup.starters.find((i) => playerInfo(gc, i).isGK);
-    if (gkIdx == null) { const tac = (tr.tac && tr.tac[gc]) || { formation: '2-2' }; gkIdx = autoLineup(gc, TEAMS[gc].players.map((_, i) => i), tac.formation, null, 5).starters[0]; }
+    if (gkIdx == null) { const tac = (tr.tac && tr.tac[gc]) || { formation: '2-2' }; gkIdx = autoLineup(gc, teamPool(gc, tr.legend && tr.leg ? tr.leg[gc] : null), tac.formation, null, 5).starters[0]; }
     const glove = { code: gc, idx: gkIdx, conceded: conc[gc], games: games[gc] };
     const top = st.filter((e) => e.g > 0).sort((x, y) => y.g - x.g || y.a - x.a).slice(0, 5);
     return { mvp, boot, ast, glove, top, champ };

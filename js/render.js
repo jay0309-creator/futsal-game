@@ -271,7 +271,7 @@ class Renderer {
     g.save(); g.globalAlpha = al;
     g.fillStyle = 'rgba(15,26,23,.5)';
     rr(g, X - tw / 2, Y - 7, tw, 14, 5); g.fill();
-    g.fillStyle = me ? 'rgba(242,245,243,.95)' : 'rgba(214,226,220,.85)'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = p.legend ? '#F2C94C' : me ? 'rgba(242,245,243,.95)' : 'rgba(214,226,220,.85)'; g.textAlign = 'center'; g.textBaseline = 'middle'; // 레전드 = 금색 이름
     g.fillText(p.name, X, Y);
     g.textBaseline = 'alphabetic';
     if (me) {

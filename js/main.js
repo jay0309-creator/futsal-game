@@ -3,7 +3,7 @@
 // 화면 좌표 → 게임 화면(844×390) 좌표. 세로로 들고 있으면 게임 화면을 90° 돌려 보여주므로 거꾸로 돌려 계산
 function toStage(cx, cy) {
   const k = App.scale, r = App.stage.getBoundingClientRect();
-  if (App.rot) { const mx = r.left + r.width / 2, my = r.top + r.height / 2; return { x: 422 + (cy - my) / k, y: 195 - (cx - mx) / k }; }
+  if (App.rot) { const mx = r.left + r.width / 2, my = r.top + r.height / 2; return { x: 422 + (cy - my) / k, y: (App.SH || 390) / 2 - (cx - mx) / k }; }
   return { x: (cx - r.left) / k, y: (cy - r.top) / k };
 }
 function stagePt(e) { return toStage(e.clientX, e.clientY); }
@@ -92,7 +92,14 @@ function fit() {
   }
   // 폰을 세로로 들고 있으면 '돌려주세요' 대신 게임 화면을 옆으로 눕혀서 보여줌 → 폰만 돌리면 바로 가로 화면
   const rot = H > W * 1.05;
-  const k = rot ? Math.min(H / 844, W / 390) : Math.min(W / 844, H / 390);
+  // 메뉴 화면은 보이는 영역 비율에 맞춰 가로 틀 높이를 늘림 (폴드 안쪽·태블릿처럼 정사각형에 가까운 화면에서 위아래 검은 여백을 줄임)
+  // 경기·승부차기는 경기장 비율 그대로 390 고정
+  const Lg = rot ? H : W, Sh = rot ? W : H;
+  const sh = App.scene === 'menu' ? Math.round(U.clamp(844 * Sh / Lg, 390, 780)) : 390;
+  App.SH = sh; App.fitScene = App.scene;
+  App.stage.style.height = sh + 'px';
+  App.stage.classList.toggle('tall', sh >= 470);
+  const k = Math.min(Lg / 844, Sh / sh);
   App.scale = k; App.rot = rot;
   App.stage.style.transform = `translate(-50%,-50%)${rot ? ' rotate(90deg)' : ''} scale(${k})`;
   const rk = Math.min(3, Math.max(1, k * (window.devicePixelRatio || 1)));

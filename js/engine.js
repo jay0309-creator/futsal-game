@@ -79,6 +79,15 @@ function segDist(px, py, ax, ay, bx, by) {
   return { d: Math.hypot(px - ax - dx * t, py - ay - dy * t), t };
 }
 
+// 레전드 전용 특성 → 경기 안에서는 기존 특성 두 개를 합친 효과로 풀어 씀
+function legTraits(info) {
+  const tr = new Set(info.traits);
+  for (const t of info.traits) {
+    const add = (info.isGK && LEG_TR_GK[t]) || LEG_TR[t];
+    if (add) add.forEach((x) => tr.add(x));
+  }
+  return tr;
+}
 class Match {
   constructor(cfg) {
     this.cfg = cfg;
@@ -125,7 +134,7 @@ class Match {
     const st = t.stam[idx] != null ? t.stam[idx] : base;
     if (t.mins[idx] == null) t.mins[idx] = 0;
     return {
-      t, idx, info, s, isGK: info.isGK, tr: new Set(info.traits), name: info.name,
+      t, idx, info, s, isGK: info.isGK, tr: legTraits(info), name: info.name, legend: !!info.legend,
       x: 22, y: 11, vx: 0, vy: 0, face: t.dir > 0 ? 0 : Math.PI, aimFace: null, mx: 0, my: 0, spr: false, sprinting: false,
       stam: st, gauge: 1, glock: false, state: 'ok', st: 0, kcd: 0, ctl: 0, aiT: Math.random() * .3, decT: 0,
       tx: 22, ty: 11, run: Math.random() * 6, runT: 0, slot: 0, hands: false, dive: null, react: 0, diving: false,
@@ -161,9 +170,11 @@ class Match {
   // 해결사: 후반 마지막 45초에 지거나 비기고 있을 때
   clutch(t) { return this.half === 2 && this.clock <= 45 && this.score[t.i] <= this.score[1 - t.i]; }
   stat(p, k) {
-    if (p._clutch == null) p._clutch = p.tr.has('해결사') || p.tr.has('승부사');
+    if (p._clutch == null) p._clutch = p.tr.has('해결사') || p.tr.has('승부사') || p.tr.has('전설의 승부사');
     if (!p._clutch) return p.s[k];
     let v = p.s[k];
+    // 전설의 승부사: 후반에 비기거나 지고 있으면 슛·패스·드리블 +5
+    if ((k === 'sho' || k === 'drb' || k === 'pas') && p.tr.has('전설의 승부사') && this.half === 2 && this.score[p.t.i] <= this.score[1 - p.t.i]) v += 5;
     if ((k === 'sho' || k === 'drb' || k === 'pas') && p.tr.has('해결사') && this.clutch(p.t)) v += 6;
     if (k !== 'sta' && p.tr.has('승부사') && this.half === 2 && this.losing(p.t)) v += 3;
     return v;

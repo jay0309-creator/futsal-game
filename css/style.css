@@ -266,3 +266,27 @@ button{font-family:inherit;cursor:pointer;color:inherit;border:none;background:n
 .cast.on{opacity:1}
 .prac{position:absolute;left:50%;top:50px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:10px;background:rgba(18,30,25,.94);font-size:11px;color:var(--mut2);white-space:nowrap}
 .prac i{font-style:normal;font-size:10px;color:var(--mut)}.prac b{color:var(--acc);font-size:12px}
+/* 첫 화면: 경기 종류 · 조작 방식 · 레전드 세 줄 */
+.main .r{width:432px}
+.opt{display:grid;grid-template-columns:56px 1fr;align-items:center;gap:8px}
+.seg.tgl button{height:44px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0 6px}
+.seg.tgl b{font-size:12px}.seg.tgl small{font-size:8.5px;color:var(--mut);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.go{display:flex;gap:8px;margin-top:2px}.go .btn{height:50px}
+/* 화면이 정사각형에 가까워 틀이 높아지면 첫 화면도 크게 */
+#stage.tall .main{padding:40px 34px;gap:30px}
+#stage.tall .ttl{font-size:68px}#stage.tall .ttl-s{font-size:13px}#stage.tall .sub{font-size:13px}
+#stage.tall .main .r{gap:14px;width:448px}
+#stage.tall .seg.tgl button{height:56px}#stage.tall .seg.tgl b{font-size:14px}#stage.tall .seg.tgl small{font-size:9.5px}
+#stage.tall .go .btn{height:62px;font-size:14px}#stage.tall .opt .lbl{font-size:11.5px}
+#stage.tall .nf{height:84px}#stage.tall .ngrid{gap:9px}
+/* 레전드: 금색 이름 · 카드 */
+.lgd{color:#F2C94C}
+.lgt{display:inline-flex;align-items:center;height:15px;padding:0 5px;border-radius:5px;background:rgba(242,201,76,.16);color:#F2C94C;font-size:8.5px;font-weight:800;margin-left:5px;flex:none;vertical-align:middle}
+.lgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px}.lgrid.one{grid-template-columns:1fr}
+.lgc{display:flex;flex-direction:column;gap:1px;padding:6px 8px;border-radius:9px;background:rgba(255,255,255,.03);border:1.5px solid var(--line2);text-align:left;min-width:0}
+.lgc[data-a]{cursor:pointer}
+.lgc.on{border-color:#F2C94C;background:rgba(242,201,76,.08)}
+.lgc b{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lgc span{font-size:9px;color:var(--mut2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lgc .sg{color:var(--tx);font-size:9.5px;font-weight:700}
+.lgtr{align-self:flex-start;margin-top:2px;font-size:8.5px;font-weight:700;color:#F2C94C;background:rgba(242,201,76,.14);border-radius:5px;padding:1px 5px;border:0}
+.seg.sm button{height:28px;font-size:11px}
