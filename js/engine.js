@@ -1498,7 +1498,7 @@ class Match {
     const t = p.t, o = this.other(t), lv = this.lvOf(t);
     const rt = this.rs && this.rs.type;
     if (p.isGK && !(p.info.fk && this.setPieceShot(p))) return this.gkDistribute(p);
-    if (rt === 'pen2' || (rt === 'free' && (this.shotQ(p) > 0.3 || (p.info.fk && this.setPieceShot(p))))) { this.shoot(p, this.autoPower(p), this.aiShotAim(p), Math.sqrt(lv.passErr)); return; } // 칠라베르트는 올라왔으면 무조건 직접 슛
+    if (rt === 'pen2' || (rt === 'free' && (this.shotQ(p) > 0.3 || (p.info.fk && this.setPieceShot(p) && (p.isGK || U.dist(this.ball.x, this.ball.y, p.t.dir > 0 ? PITCH.L : 0, 11) < 20))))) { this.shoot(p, this.autoPower(p), this.aiShotAim(p), Math.sqrt(lv.passErr)); return; } // 칠라베르트는 올라왔으면 무조건 직접 슛
     let best = null, bs = -9;
     for (const m of t.players) {
       if (m === p || m.isGK) continue;

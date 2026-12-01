@@ -282,7 +282,8 @@ button{font-family:inherit;cursor:pointer;color:inherit;border:none;background:n
 /* 레전드: 금색 이름 · 카드 */
 .lgd{color:#F2C94C}
 .lgt{display:inline-flex;align-items:center;height:15px;padding:0 5px;border-radius:5px;background:rgba(242,201,76,.16);color:#F2C94C;font-size:8.5px;font-weight:800;margin-left:5px;flex:none;vertical-align:middle}
-.lgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px}.lgrid.one{grid-template-columns:1fr}
+.lgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px}.lgrid.one{grid-template-columns:1fr}.lgrid.three{grid-template-columns:1fr 1fr 1fr;gap:5px}.lgrid.three .lgc{padding:5px 6px;gap:2px}.lgrid.three .lgc .sg{font-size:9px}.lgtr{white-space:nowrap}
+.lgc .ds{color:var(--mut);font-size:8.5px;white-space:normal;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .lgc{display:flex;flex-direction:column;gap:1px;padding:6px 8px;border-radius:9px;background:rgba(255,255,255,.03);border:1.5px solid var(--line2);text-align:left;min-width:0}
 .lgc[data-a]{cursor:pointer}
 .lgc.on{border-color:#F2C94C;background:rgba(242,201,76,.08)}

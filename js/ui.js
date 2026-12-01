@@ -22,10 +22,14 @@ const posChip = (pos) => `<span class="chip pos ${pos}">${pos}</span>`;
 // 이름 표시: 레전드는 금색
 const nmH = (p) => { const L = p.legend || (p.info && p.info.legend) || (p.idx != null && p.idx >= LEG_BASE); const n = U.esc(p.name || (p.info && p.info.name) || ''); return L ? `<span class="lgd">${n}</span>` : n; };
 // 레전드 카드 (국가 선택 화면): 금색 이름 · 포지션·역할 · 장기(94 이상) · 전용 특성
-function legCard(code, idx, on, pickable) {
+function legCard(code, idx, on, pickable, three) {
   const p = playerInfo(code, idx);
+  if (three) {
+    const top = Object.entries(p.stats).sort((a, b) => b[1] - a[1])[0];
+    return `<div class="lgc ${on ? 'on' : ''}" ${pickable ? `data-a="leg" data-v="${idx}"` : ''}><b class="lgd">${U.esc(p.name)}</b><span class="sg">${p.pos} · ${STAT_NAMES[top[0]]} ${top[1]}${p.fk && !p.isGK ? ' · 프리킥' : ''}</span>${p.desc ? `<span class="ds">${U.esc(p.desc)}</span>` : ''}<button class="lgtr" data-a="ltrait" data-t="${U.esc(p.traits[0])}">${U.esc(p.traits[0].replace('전설의 ', ''))}</button></div>`;
+  }
   const sig = Object.entries(p.stats).filter((e) => e[1] >= 94).sort((a, b) => b[1] - a[1]).slice(0, 2).map((e) => `${STAT_NAMES[e[0]]} ${e[1]}`).join(' · ');
-  return `<div class="lgc ${on ? 'on' : ''}" ${pickable ? `data-a="leg" data-v="${idx}"` : ''}><b class="lgd">${U.esc(p.name)}</b><span>${p.pos} · ${U.esc(p.role)}</span><span class="sg">${sig}</span><button class="lgtr" data-a="ltrait" data-t="${U.esc(p.traits[0])}">${U.esc(p.traits[0])}</button></div>`;
+  return `<div class="lgc ${on ? 'on' : ''}" ${pickable ? `data-a="leg" data-v="${idx}"` : ''}><b class="lgd">${U.esc(p.name)}</b><span>${p.pos} · ${U.esc(p.role)}${p.fk && !p.isGK ? ' · 프리킥' : ''}</span><span class="sg">${sig}</span>${p.desc ? `<span class="ds">${U.esc(p.desc)}</span>` : ''}<button class="lgtr" data-a="ltrait" data-t="${U.esc(p.traits[0])}">${U.esc(p.traits[0])}</button></div>`;
 }
 const condColor = (v) => (v >= 80 ? '#C8F04A' : v >= 60 ? '#F5C542' : '#FF9F43');
 const stamColor = (v) => (v >= 50 ? '#C8F04A' : '#FF9F43');
@@ -171,7 +175,7 @@ const App = {
   },
   saveMenu() { U.store.set('menu', { mode: this.st.mode, type: this.st.type, level: this.st.level, tourType: this.st.tourType, team: this.st.team, legend: !!this.st.legend, legPick: this.st.legPick || {}, league: this.st.league || 'nation', teams: this.st.teams || {}, lvDef4: 1 }); },
   // 레전드 모드에서 내 팀 레전드 번호 (고른 적 없으면 첫째 = 공격형)
-  myLeg(code) { if (!this.st.legend || TEAMS[code].club) return null; const L = legIdxs(code); if (!L.length) return null; const k = (this.st.legPick || {})[code]; return L.includes(k) ? k : L[0]; },
+  myLeg(code) { if (!this.st.legend) return null; const L = legIdxs(code); if (!L.length) return null; const k = (this.st.legPick || {})[code]; return L.includes(k) ? k : L[0]; },
   // 국가대항전 / 클럽 대항전: 팀 목록·저장 키를 나눔 (기록·토너먼트·빠른 시작 따로)
   isClub(lg) { return (lg || this.st.league) === 'club'; },
   teamList(lg) { return this.isClub(lg) ? CLUB_ORDER : TEAM_ORDER; },
@@ -211,7 +215,7 @@ const App = {
           <div class="opt"><span class="lbl">대회</span><div class="seg tgl">${tg('lg', 'nation', club ? 'club' : 'nation', '국가대항전', `${TEAM_ORDER.length}개국 대표팀`)}${tg('lg', 'club', club ? 'club' : 'nation', '클럽 대항전', `${CLUB_ORDER.length}개 빅클럽`)}</div></div>
           <div class="opt"><span class="lbl">경기 종류</span><div class="seg tgl">${tg('type', 'friendly', st.type, '친선전', '한 경기')}${tg('type', 'tour', st.type, '토너먼트', '16강부터 우승까지')}</div></div>
           <div class="opt"><span class="lbl">조작 방식</span><div class="seg tgl">${tg('mode', 'play', st.mode, '직접 플레이', '조이스틱 · 자동 전환 가능')}${tg('mode', 'manager', st.mode, '감독 모드', '전술·교체로 승부 · 기록 따로')}</div></div>
-          ${club ? '' : `<div class="opt"><span class="lbl">레전드</span><div class="seg tgl">${tg('lgm', 0, st.legend ? 1 : 0, '끔', '실제 대표팀 그대로')}${tg('lgm', 1, st.legend ? 1 : 0, '<span class="lgd">켬</span>', '나라별 전설 1명 합류 · 상대도')}</div></div>`}
+          <div class="opt"><span class="lbl">레전드</span><div class="seg tgl">${tg('lgm', 0, st.legend ? 1 : 0, '끔', club ? '실제 클럽 명단 그대로' : '실제 대표팀 그대로')}${tg('lgm', 1, st.legend ? 1 : 0, '<span class="lgd">켬</span>', club ? '클럽별 전설 1명 합류 · 상대도' : '나라별 전설 1명 합류 · 상대도')}</div></div>
           ${cont ? `<button class="btn" data-a="cont" style="justify-content:space-between">${flag(tr.team, 22, 16)}<span style="flex:1;text-align:left">이어하기 · ${ROUND_NAMES[tr.round]} · ${TEAMS[tr.team].name}${tr.legend ? ' <span class="lgt">레전드</span>' : ''}</span><span style="color:var(--acc)">▶</span></button>` : ''}
           <div class="go">
             <button class="btn" data-a="quick" style="flex:1.3;flex-direction:column;gap:1px;align-items:flex-start;padding:0 12px"><span>빠른 시작 · 친선전</span><small style="font-size:9px;color:var(--mut);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:210px">${U.esc(q)}${st.legend && !club ? ' · 레전드' : ''}</small></button>
@@ -295,7 +299,7 @@ const App = {
         if (kind === 'my') {
           const cur = this.myLeg(sel);
           legBlock = `<div class="lbl" style="display:flex;justify-content:space-between">레전드${L.length > 1 ? ' 선택' : ''}<span style="font-weight:500">${L.length > 1 ? (tourFlow ? '대회 내내 유지' : '명단 1자리 고정') : '1명 · 자동 포함'}</span></div>
-            <div class="lgrid ${L.length > 1 ? '' : 'one'}">${L.map((i) => legCard(sel, i, i === cur, L.length > 1)).join('')}</div>`;
+            <div class="lgrid ${L.length > 2 ? 'three' : L.length > 1 ? '' : 'one'}">${L.map((i) => legCard(sel, i, i === cur, L.length > 1, L.length > 2)).join('')}</div>`;
         } else legBlock = `<div class="lbl">상대 레전드 · 컴퓨터 선택</div><div class="lgrid one">${legCard(sel, aiLegend(sel), true, false)}</div>`;
       }
       const nextLbl = kind === 'opp' ? '전술 고르기' : tourFlow ? '엔트리 고르기' : '상대 고르기';
