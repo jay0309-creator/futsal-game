@@ -670,7 +670,8 @@ const App = {
     c.league = TEAMS[c.team].club ? 'club' : 'nation'; // 기록을 국가대항전/클럽 대항전으로 나눠 저장
     const my = TEAMS[c.team], op = TEAMS[c.opp];
     const ot = c.oppTac || aiTactic(c.opp);
-    const ol = legStart(c.opp, autoLineup(c.opp, teamPool(c.opp, c.oppLeg), ot.formation, null, c.tour ? 5 : N_SUB_FRIENDLY, ot.style), c.oppLeg);
+    const ol = c.tour && this.tour ? Tour.aiSquad(this.tour, c.opp) : legStart(c.opp, autoLineup(c.opp, teamPool(c.opp, c.oppLeg), ot.formation, null, N_SUB_FRIENDLY, ot.style), c.oppLeg);
+    const oCond = c.tour && this.tour ? Object.assign({}, Tour.oppCond(this.tour, c.opp)) : {}; // 토너먼트: 상대도 지난 경기 체력 그대로
     let myKit = my.kit, opKit = op.kit;
     if (U.colorDist(myKit, opKit) < 120) opKit = op.alt;
     if (U.colorDist(myKit, opKit) < 120) myKit = my.alt;
@@ -681,7 +682,7 @@ const App = {
     this.match = new Match({
       mode: c.mode, level: c.level, practice: !!c.practice, teams: [
         { code: c.team, lineup: c.starters, bench: c.subs, kit: myKit, gkKit: myGk, formation: c.formation, style: c.style, cond: c.cond ? Object.assign({}, c.cond) : {}, slotted: !!c.slotted, passLen: c.passLen, shotFreq: c.shotFreq, spW: c.spW, spD: c.spD },
-        { code: c.opp, lineup: ol.starters, bench: ol.subs, passLen: (STYLE_PLAN[ot.style] || [])[0], shotFreq: (STYLE_PLAN[ot.style] || [])[1], kit: opKit, gkKit: U.colorDist(opGk, myGk) < 60 ? gkColor('#8E44AD', myKit, opKit) : opGk, formation: ot.formation, style: ot.style },
+        { code: c.opp, lineup: ol.starters, bench: ol.subs, passLen: (STYLE_PLAN[ot.style] || [])[0], shotFreq: (STYLE_PLAN[ot.style] || [])[1], kit: opKit, gkKit: U.colorDist(opGk, myGk) < 60 ? gkColor('#8E44AD', myKit, opKit) : opGk, formation: ot.formation, style: ot.style, cond: oCond },
       ],
     });
     this.used = c.starters.concat(c.subs);
@@ -1093,7 +1094,7 @@ const App = {
     const rec = this.rec(c.mode, c.league);
     if (c.tour) {
       const tr = this.tour;
-      Tour.record(tr, res, Object.assign({}, m.minutes(0)), this.used, m.halfLen, m.goals.map((g) => Object.assign({}, g)), [m.teams[0].pst || {}, m.teams[1].pst || {}]);
+      Tour.record(tr, res, Object.assign({}, m.minutes(0)), this.used, m.halfLen, m.goals.map((g) => Object.assign({}, g)), [m.teams[0].pst || {}, m.teams[1].pst || {}], Object.assign({}, m.minutes(1)));
       if (tr.status !== 'on' && !tr.recorded) {
         rec.tp++;
         if (tr.status === 'champ') { tr.date = today(); rec.champs.unshift({ team: tr.team, level: tr.level, type: tr.type, date: tr.date, legend: !!tr.legend }); tr.nth = rec.champs.length; }

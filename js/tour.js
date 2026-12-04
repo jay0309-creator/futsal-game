@@ -175,8 +175,7 @@ const Tour = {
   },
   // 시뮬레이션 경기의 태클·가로채기·킬패스: 수비/패스 능력치·포지션 비중으로 나눠 줌 (직접 한 경기는 실제 기록)
   simDef(tr, code) {
-    const tac = (tr.tac && tr.tac[code]) || { formation: '2-2' };
-    const lg = tr.legend && tr.leg ? tr.leg[code] : null, lu = legStart(code, autoLineup(code, teamPool(code, lg), tac.formation, null, 5, tac.style), lg);
+    const lu = this.aiSquad(tr, code);
     const pool = lu.starters.concat(lu.subs).map((i) => playerInfo(code, i)).filter((p) => !p.isGK);
     const wpick = (wf) => { const ws = pool.map(wf), tot = ws.reduce((x, y) => x + y, 0); let r = Math.random() * tot; for (let i = 0; i < pool.length; i++) { r -= ws[i]; if (r <= 0) return pool[i]; } return pool[pool.length - 1]; };
     const on = (p) => (lu.starters.includes(p.idx) ? 1 : 0.45);
@@ -187,8 +186,7 @@ const Tour = {
   },
   // 시뮬레이션 경기 득점자: 선발+교체 중 슛 능력치·포지션 비중으로 뽑음
   simScorers(tr, code, n) {
-    const tac = (tr.tac && tr.tac[code]) || { formation: '2-2' };
-    const lg = tr.legend && tr.leg ? tr.leg[code] : null, lu = legStart(code, autoLineup(code, teamPool(code, lg), tac.formation, null, 5, tac.style), lg);
+    const lu = this.aiSquad(tr, code);
     const pool = lu.starters.concat(lu.subs).map((i) => playerInfo(code, i)).filter((p) => !p.isGK);
     const wpick = (arr, wf) => { const ws = arr.map(wf), tot = ws.reduce((x, y) => x + y, 0); let r = Math.random() * tot; for (let i = 0; i < arr.length; i++) { r -= ws[i]; if (r <= 0) return arr[i]; } return arr[arr.length - 1]; };
     const sW = { FW: 1, MF: 0.5, DF: 0.18 }, aW = { MF: 1, FW: 0.7, DF: 0.4 };
@@ -205,6 +203,29 @@ const Tour = {
     Object.assign(x, this.sim(x.a, x.b));
     this.simScorers(tr, x.a, x.sa); this.simScorers(tr, x.b, x.sb);
     this.simDef(tr, x.a); this.simDef(tr, x.b);
+    // 체력: 시뮬 경기는 출전 시간 기록이 없어서 선발 = 풀타임, 교체 명단 앞 3명 = 일부 출전, 나머지 = 휴식으로 셈
+    for (const code of [x.a, x.b]) {
+      if (code === tr.team) continue;
+      const lu = this.aiSquad(tr, code), played = {};
+      lu.starters.forEach((i) => { played[i] = 'full'; });
+      lu.subs.filter((i) => !playerInfo(code, i).isGK).slice(0, 3).forEach((i) => { played[i] = 'part'; });
+      this.tire(tr, code, played);
+    }
+  },
+  // 상대 팀 체력(컨디션) — 우리 팀과 같은 규칙: 풀타임 −12, 일부 출전 −6, 미출전 +15, 골키퍼 출전 −3 (30~100)
+  oppCond(tr, code) { tr.oc = tr.oc || {}; return tr.oc[code] || (tr.oc[code] = {}); },
+  tire(tr, code, played) {
+    const c = this.oppCond(tr, code), lg = tr.legend && tr.leg ? tr.leg[code] : null;
+    for (const idx of teamPool(code, lg)) {
+      const k = played[idx], info = playerInfo(code, idx);
+      const d = !k ? 15 : info.isGK ? -3 : k === 'full' ? -12 : -6;
+      c[idx] = U.clamp((c[idx] != null ? c[idx] : 100) + d, 30, 100);
+    }
+  },
+  // 컴퓨터 팀의 이번 경기 명단: 우리 팀 '추천 명단'처럼 체력을 반영해 지친 선수는 쉬게 함
+  aiSquad(tr, code) {
+    const tac = (tr.tac && tr.tac[code]) || aiTactic(code), lg = tr.legend && tr.leg ? tr.leg[code] : null;
+    return legStart(code, autoLineup(code, teamPool(code, lg), tac.formation, this.oppCond(tr, code), 5, tac.style, 0.6), lg);
   },
   finished(tr) { const r = tr.rounds[tr.rounds.length - 1]; return tr.rounds.length === 4 && r.length === 1 && !!r[0].w; },
   // 시상: 골든볼(MVP)·골든부츠(득점왕)·도움왕·플레이메이커(킬패스 1위)·최우수 수비수·골든글러브(최우수 골키퍼)
@@ -272,10 +293,11 @@ const Tour = {
     return true;
   },
   // res: {my, op, pk:[my,op]|null}, mins: {idx: 초}, used: [출전 명단 = 엔트리 10명]
-  record(tr, res, mins, used, half, goals, pst) {
+  record(tr, res, mins, used, half, goals, pst, oppMins) {
     const m = this.userMatch(tr);
     const meA = m.a === tr.team;
     const oppCode = meA ? m.b : m.a;
+    if (oppMins) { const played = {}; for (const idx in oppMins) { const t = oppMins[idx] || 0; if (t > 0.5) played[idx] = t >= half * 2 * 0.75 ? 'full' : 'part'; } this.tire(tr, oppCode, played); }
     (pst || []).forEach((P, ti) => { for (const idx in P || {}) for (const k of ['tk', 'itc', 'kp']) this.addStat(tr, ti === 0 ? tr.team : oppCode, +idx, k, P[idx][k] || 0); });
     for (const g of goals || []) {
       if (g.own) continue;
