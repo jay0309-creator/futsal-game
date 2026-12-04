@@ -166,9 +166,9 @@ const App = {
     this.stage.appendChild(d);
     setTimeout(() => d.remove(), 3500);
   },
-  toast(msg, ms) {
+  toast(msg, ms, cls) {
     const old = $('.toast', this.stage); if (old) old.remove();
-    const d = document.createElement('div'); d.className = 'toast'; d.textContent = msg;
+    const d = document.createElement('div'); d.className = 'toast' + (cls ? ' ' + cls : ''); d.textContent = msg;
     this.stage.appendChild(d);
     setTimeout(() => d.remove(), ms || 1600);
   },
@@ -783,7 +783,7 @@ const App = {
   },
   handleEvents(now) {
     const m = this.match;
-    const evs = m.ev.splice(0);
+    const evs = m.ev.splice(0), oppSubs = [];
     for (const e of evs) {
       if (e.type === 'sfx') { if (e.name !== 'goal') SFX.play(e.name, e.v); }
       else if (e.type === 'goal') this.onGoal(e.g);
@@ -799,6 +799,7 @@ const App = {
       }
       else if (e.type === 'defl') { this.ren.addFx({ kind: 'text', text: '굴절!', x: e.x, y: e.y, color: '#F5C542', dur: 700 }, now); this.cast('수비 맞고 굴절!'); }
       else if (e.type === 'sub' && e.team === 0) this.toast(`교체: ${e.out} → ${e.in}`, 1400);
+      else if (e.type === 'sub') oppSubs.push(`${e.out} → ${e.in}`);
       else if (e.type === 'chip') { this.ren.addFx({ kind: 'text', text: '칩슛!', x: e.x, y: e.y, color: '#F5C542', dur: 900 }, now); if (e.name) this.cast(`${e.name}, 키퍼 키 넘기는 칩슛!`); }
       else if (e.type === 'oneshot') this.ren.addFx({ kind: 'text', text: '1:1', x: e.x, y: e.y, color: '#F5C542', dur: 700 }, now);
       else if (e.type === 'onetouch') this.ren.addFx({ kind: 'text', text: '원터치!', x: e.x, y: e.y, color: '#C8F04A', dur: 600 }, now);
@@ -814,6 +815,7 @@ const App = {
         this.updHud();
       } else if (e.type === 'gkdrop') this.toast('4초 지나 골키퍼가 공을 내려놨어요', 1400);
     }
+    if (oppSubs.length) this.toast(`상대 교체 · ${oppSubs.join(', ')}`, 1800, 'opp');
   },
   onGoal(g) {
     const m = this.match;

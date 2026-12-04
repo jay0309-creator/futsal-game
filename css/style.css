@@ -31,6 +31,7 @@ button{font-family:inherit;cursor:pointer;color:inherit;border:none;background:n
 .pos{width:26px;justify-content:center;flex:none}
 .pos.GK{background:#4A3E12;color:#F5C542}.pos.DF{background:#123A4A;color:#7FD3FF}.pos.MF{background:#1F4A22;color:#9BE58C}.pos.FW{background:#4A1D1D;color:#FF8A80}
 .toast{position:absolute;left:50%;top:54px;transform:translateX(-50%);padding:7px 14px;border-radius:10px;background:rgba(15,26,23,.95);border:1px solid var(--line2);font-size:11px;font-weight:700;white-space:nowrap;z-index:50;animation:tin .2s ease-out}
+.toast.opp{font-size:10px;font-weight:500;color:var(--mut2);border-color:var(--line)}
 @keyframes tin{from{opacity:0;transform:translate(-50%,-6px)}}
 .scroll{overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y}
 .scroll::-webkit-scrollbar{width:6px}.scroll::-webkit-scrollbar-thumb{background:var(--line2);border-radius:3px}

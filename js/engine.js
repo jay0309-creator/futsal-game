@@ -839,20 +839,39 @@ class Match {
   }
 
   // ───── AI ─────
+  // 컴퓨터 팀 교체 (경기당 최대 3번): 후반 시작 2명 + 후반 막판 점수 교체 1명, 그 사이 체력 65% 아래면 교체.
+  // 레전드는 체력 50% 아래가 아니면 빼지 않음. mode: tired(체력) · att(지고 있음: 공격수 투입) · def(이기고 있음: 수비수 투입) · half(후반 시작)
+  aiPickSub(t, mode, used) {
+    const stOf = (i) => (t.stam[i] != null ? t.stam[i] : (t.cond[i] != null ? t.cond[i] : 100));
+    const can = (p) => !p.isGK && p.state !== 'off' && !(used && used.has(p.idx)) && (!p.legend || p.stam < 50);
+    const bench = t.bench.filter((i) => !(used && used.has(i))).map((i) => ({ info: playerInfo(t.code, i), st: stOf(i) })).filter((c) => !c.info.isGK);
+    let outs = t.players.filter(can);
+    if (mode === 'tired') outs = outs.filter((p) => p.stam < 65);
+    if (mode === 'att') outs = outs.filter((p) => p.info.pos !== 'FW');
+    if (mode === 'def') outs = outs.filter((p) => p.info.pos === 'FW');
+    outs.sort((a, c) => (mode === 'att' ? (c.info.pos === 'DF') - (a.info.pos === 'DF') : 0) || a.stam - c.stam);
+    for (const out of outs) {
+      let cs = bench.filter((c) => c.st >= (mode === 'tired' ? out.stam + 20 : mode === 'half' ? out.stam + 5 : 60));
+      if (mode === 'att') cs = cs.filter((c) => c.info.pos === 'FW' || c.info.pos === 'MF');
+      if (mode === 'def') cs = cs.filter((c) => c.info.pos === 'DF' || c.info.pos === 'MF');
+      const want = mode === 'att' ? 'FW' : mode === 'def' ? 'DF' : out.info.pos;
+      const c = cs.sort((a, b) => ((b.info.pos === want) - (a.info.pos === want)) || b.info.ovr - a.info.ovr)[0];
+      if (c) return { out: out.idx, in: c.info.idx };
+    }
+    return null;
+  }
   aiManager(dt) {
-    this.amT -= dt; if (this.amT > 0) return; this.amT = 4;
+    this.amT -= dt; if (this.amT > 0) return; this.amT = 3;
     // (예전엔 공격 중 선수 둘이 자리를 영구히 바꿔서, 정해 둔 포메이션 자리가 경기 끝날 때쯤 4명 중 3명꼴로 뒤섞였음 → 없앰)
     const ts = [this.teams[1]];
     for (const t of ts) {
-      if (!t.subs.length && this.phase !== 'goal') {
-        const tired = t.players.filter((p) => !p.isGK && p.stam < 48).sort((a, c) => a.stam - c.stam)[0];
-        if (tired) {
-          const cand = t.bench.map((i) => playerInfo(t.code, i)).filter((i) => !i.isGK)
-            .map((info) => ({ info, st: t.stam[info.idx] != null ? t.stam[info.idx] : (t.cond[info.idx] != null ? t.cond[info.idx] : 100) }))
-            .filter((c) => c.st > tired.stam + 15)
-            .sort((a, c) => ((c.info.pos === tired.info.pos) - (a.info.pos === tired.info.pos)) || c.info.ovr - a.info.ovr)[0];
-          if (cand) t.subs.push({ out: tired.idx, in: cand.info.idx });
-        }
+      t.aiSubN = t.aiSubN || 0;
+      const late = this.half === 2 && this.clock < 45, diff = this.score[t.i] - this.score[1 - t.i];
+      if (!t.subs.length && this.phase !== 'goal' && t.aiSubN < 3) {
+        let s = null;
+        if (late && diff !== 0 && !t.aiTacSub) { s = this.aiPickSub(t, diff < 0 ? 'att' : 'def'); if (s) t.aiTacSub = true; }
+        else if (this.half === 1 ? t.aiSubN < 1 : (late || t.aiSubN < 2)) s = this.aiPickSub(t, 'tired'); // 후반 시작 교체·막판 점수 교체 몫은 남겨 둠
+        if (s) { t.subs.push(s); t.aiSubN++; }
       }
       if (this.half === 2 && this.clock < 45 && t.orderCd <= 0) {
         const diff = this.score[t.i] - this.score[1 - t.i];
@@ -2090,6 +2109,13 @@ class Match {
   }
   secondHalf() {
     this.half = 2; this.clock = this.halfLen;
+    // 컴퓨터 팀: 후반 시작 때 가장 지친 선수 2명 교체 (예약해 둔 교체가 있으면 그것 포함 2명까지)
+    const at = this.teams[1];
+    if (at) {
+      at.aiSubN = at.aiSubN || 0;
+      const used = new Set(at.subs.flatMap((s) => [s.out, s.in]));
+      for (let k = at.subs.length; k < 2 && at.aiSubN < 3; k++) { const s = this.aiPickSub(at, 'half', used); if (!s) break; at.subs.push(s); used.add(s.out); used.add(s.in); at.aiSubN++; }
+    }
     for (const t of this.teams) t.fouls = 0;
     for (const t of this.teams) t.dir = -t.dir;
     this.kickoff(1 - this.first);
